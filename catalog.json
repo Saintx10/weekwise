@@ -1,27 +1,48 @@
 {
-  "v": 1,
-  "updated": "2026-11-17",
-  "groups": [
+ "v": 3,
+ "updated": "2026-11-26",
+ "groups": [
+  {
+   "dept": "Computer Science",
+   "level": "300",
+   "sem": "1",
+   "packs": [
     {
-      "dept": "Computer Science",
-      "level": "300",
-      "sem": "1",
-      "packs": [
-        {
-          "id": "csc301",
-          "v": 1,
-          "code": "CSC 301",
-          "title": "Data Structures",
-          "file": "packs/csc301.json"
-        },
-        {
-          "id": "csc303",
-          "v": 1,
-          "code": "CSC 303",
-          "title": "Introduction to Data Management I",
-          "file": "packs/csc303.json"
-        }
-      ]
+     "id": "csc301",
+     "v": 2,
+     "code": "CSC 301",
+     "title": "Data Structures",
+     "file": "packs/csc301.json"
+    },
+    {
+     "id": "csc303",
+     "v": 2,
+     "code": "CSC 303",
+     "title": "Introduction to Data Management I",
+     "file": "packs/csc303.json"
+    },
+    {
+     "id": "csc309",
+     "v": 2,
+     "code": "CSC 309",
+     "title": "Artificial Intelligence",
+     "file": "packs/csc309.json"
+    },
+    {
+     "id": "ict305",
+     "v": 2,
+     "code": "ICT 305",
+     "title": "Data Communication Systems and Networks",
+     "file": "packs/ict305.json"
+    },
+    {
+     "id": "cyb201",
+     "v": 2,
+     "code": "CYB 201",
+     "title": "Introduction to Cybersecurity and Strategy",
+     "file": "packs/cyb201.json"
     }
-  ]
+   ]
+  }
+ ]
 }
