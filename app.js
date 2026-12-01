@@ -3,7 +3,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const VERSION = "3.0.0";
+const VERSION = "3.1.0";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const H = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -40,6 +40,8 @@ const I = {
   redo: sv('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
   cal: sv('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   check: sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  target: sv('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>'),
+  key: sv('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>'),
   spark: sv('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>')
 };
 
@@ -56,7 +58,7 @@ const DB = (() => {
 
 /* ---------- state ---------- */
 let S = null;
-const fresh = () => ({ v: 3, name: "", dept: "", level: "", sem: "", dates: {}, datesAsked: false, prog: {}, mistakes: [], hidden: [], theme: "auto", fs: 16, lineBag: [], onboarded: false, last: null, plan: null, catChecked: 0, streak: { day: "", n: 0 } });
+const fresh = () => ({ v: 3, name: "", dept: "", level: "", sem: "", dates: {}, datesAsked: false, prog: {}, mistakes: [], hidden: [], theme: "auto", fs: 16, lineBag: [], onboarded: false, last: null, plan: null, catChecked: 0, streak: { day: "", n: 0 }, drill: {}, drillDay: null });
 let saveT = null;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => DB.set("s3", S).catch(() => { }), 120); };
 
@@ -111,8 +113,18 @@ function touchStreak() { const k = dayKey(), y = dayKey(today() - DAY); if (S.st
 
 /* ---------- the crash plan ---------- */
 const minsOf = w => Math.max(8, Math.round(w.topics.length * 3.2 + 4));
+const DR = cid => S.drill[cid] || (S.drill[cid] = {});
+const drillLeft = p => (p.drill || []).filter((_, i) => DR(p.id)[i] !== 1).length;
+const drillGot = p => (p.drill || []).filter((_, i) => DR(p.id)[i] === 1).length;
+const drillToday = cid => (S.drillDay && S.drillDay.day === dayKey() && S.drillDay.n[cid]) || 0;
 function buildPlan() {
   const tasks = [];
+  for (const p of courses()) {
+    const dl = daysLeft(p.id), left = drillLeft(p);
+    if (!p.drill || !p.drill.length || (dl != null && dl < 0) || !left) continue;
+    const q = Math.min(left, Math.max(3, Math.ceil(left / Math.max(1, dl == null ? 4 : dl))));
+    tasks.push({ k: `${p.id}:drill`, c: p.id, kind: "drill", q, t: `${p.code}: exam drill`, s: `Do ${q} scenario question${q > 1 ? "s" : ""} · ${left} left to master` });
+  }
   for (const p of courses()) {
     const dl = daysLeft(p.id), left = p.weeks.filter(w => !WP(p.id, w.n).learned);
     if (dl != null && dl < 0) continue;
@@ -126,11 +138,11 @@ function buildPlan() {
   return tasks;
 }
 function todayPlan() {
-  const k = dayKey(), sig = JSON.stringify([S.dates, courseIds(), S.dept, S.level, S.sem]);
+  const k = dayKey(), sig = JSON.stringify(["d1", S.dates, courseIds(), S.dept, S.level, S.sem]);
   if (!S.plan || S.plan.day !== k || S.plan.sig !== sig) { S.plan = { day: k, sig, tasks: buildPlan() }; save(); }
   return S.plan.tasks;
 }
-const taskDone = t => t.kind === "learn" ? WP(t.c, t.n).learned && WP(t.c, t.n).quiz != null : t.kind === "glanceAll" ? (S.doneToday || {})[t.k] === dayKey() : t.kind === "mix" ? (S.doneToday || {})[t.k] === dayKey() : false;
+const taskDone = t => t.kind === "drill" ? (drillToday(t.c) >= (t.q || 3) || !drillLeft(PK.get(t.c) || {})) : t.kind === "learn" ? WP(t.c, t.n).learned && WP(t.c, t.n).quiz != null : t.kind === "glanceAll" ? (S.doneToday || {})[t.k] === dayKey() : t.kind === "mix" ? (S.doneToday || {})[t.k] === dayKey() : false;
 const markDone = k => { S.doneToday = S.doneToday || {}; S.doneToday[k] = dayKey(); save(); };
 
 /* ---------- text formatting ---------- */
@@ -197,7 +209,7 @@ function applyTheme() {
   document.documentElement.classList.toggle("dark", dark); document.documentElement.style.setProperty("--fs", (S.fs || 16) + "px");
   if (NATIVE() && WWCap.StatusBar) { try { WWCap.StatusBar.setStyle({ style: dark ? "DARK" : "LIGHT" }); WWCap.StatusBar.setBackgroundColor({ color: dark ? "#0E1120" : "#F5F3EE" }); } catch (e) { } }
 }
-const dock = () => `<nav class="dock"><div class="in">${[["today", "Today", I.today], ["courses", "Courses", I.books], ["glance", "Glance", I.glance], ["me", "Me", I.me]].map(([v, l, ic]) => `<button data-dock="${v}" class="${R.v === v ? "on" : ""}">${ic}${l}</button>`).join("")}</div></nav>`;
+const dock = () => `<nav class="dock"><div class="in">${[["today", "Today", I.today], ["drill", "Drill", I.target], ["courses", "Courses", I.books], ["glance", "Glance", I.glance], ["me", "Me", I.me]].map(([v, l, ic]) => `<button data-dock="${v}" class="${R.v === v ? "on" : ""}">${ic}${l}</button>`).join("")}</div></nav>`;
 const topbar = (eyebrow, title, right = "") => `<div class="top"><button class="iconbtn" id="bk" aria-label="Back">${I.back}</button><div class="t">${eyebrow ? `<div class="eyebrow">${H(eyebrow)}</div>` : ""}<h1>${H(title)}</h1></div>${right}</div>`;
 function wireCommon(app) {
   $$("[data-dock]", app).forEach(b => b.onclick = () => { stack.length = 0; go({ v: b.dataset.dock }, false); });
@@ -217,7 +229,7 @@ const dlText = d => d == null ? "No date yet" : d < 0 ? "Exam done" : d === 0 ? 
 async function render() {
   const app = $("#app"); resetC();
   if (!S.onboarded) { renderOnboard(app); return; }
-  const V = { today: renderToday, courses: renderCourses, glance: renderGlancePick, me: renderMe, course: renderCourse, week: renderWeek, quiz: renderQuiz, glanceAll: renderGlanceAll, done: renderDone }[R.v] || renderToday;
+  const V = { today: renderToday, courses: renderCourses, glance: renderGlancePick, me: renderMe, course: renderCourse, week: renderWeek, quiz: renderQuiz, glanceAll: renderGlanceAll, done: renderDone, drill: renderDrillHome, drillList: renderDrillList, drillItem: renderDrillItem, decoder: renderDecoder }[R.v] || renderToday;
   V(app); wireCommon(app);
 }
 
@@ -283,7 +295,7 @@ function renderToday(app) {
   ${last ? `<div class="gap2"></div><button class="task" id="cont" style="--c:${colorOf(last.c)}"><span class="bar"></span><span class="grow"><span class="ts">Continue where you stopped</span><br><span class="tt">${H(PK.get(last.c).code)} · Week ${last.n}: ${H((PK.get(last.c).weeks.find(w => w.n === last.n) || {}).title || "")}</span></span><span class="go">${I.next}</span></button>` : ""}
   ${mistakes.length ? `<div class="gap"></div><button class="task" id="mist" style="--c:var(--bad);--c-soft:var(--bad-soft)"><span class="bar"></span><span class="grow"><span class="tt">Fix your mistakes</span><br><span class="ts">${mistakes.length} question${mistakes.length > 1 ? "s" : ""} you got wrong · answer each right to clear it</span></span><span class="go">${I.redo}</span></button>` : ""}
   <div class="gap2"></div><h2 style="font-size:1.3rem">Your courses</h2><div class="gap"></div><div class="list">${cs.map(courseCard).join("")}</div></div>${dock()}`;
-  $$("[data-task]", app).forEach(b => b.onclick = () => { const t = tasks[+b.dataset.task]; if (t.kind === "learn") go({ v: "week", c: t.c, n: t.n, tab: "learn" }); else if (t.kind === "glanceAll") { markDone(t.k); go({ v: "glanceAll", c: t.c }); } else go({ v: "quiz", c: t.c, mode: "mix", task: t.k }); });
+  $$("[data-task]", app).forEach(b => b.onclick = () => { const t = tasks[+b.dataset.task]; if (t.kind === "drill") go({ v: "drillList", c: t.c }); else if (t.kind === "learn") go({ v: "week", c: t.c, n: t.n, tab: "learn" }); else if (t.kind === "glanceAll") { markDone(t.k); go({ v: "glanceAll", c: t.c }); } else go({ v: "quiz", c: t.c, mode: "mix", task: t.k }); });
   wireCourseCards(app);
   const ad = $("#adddates"); if (ad) ad.onclick = editDates;
   const ct = $("#cont"); if (ct) ct.onclick = () => go({ v: "week", c: last.c, n: last.n, tab: "learn" });
@@ -309,7 +321,7 @@ function renderCourse(app) {
   const p = PK.get(R.c); if (!p) { R = { v: "courses" }; return render(); } withC(p.id);
   const d = daysLeft(p.id), qa = quizAvg(p);
   app.innerHTML = `<div class="wrap"><div class="chead"><div class="row sp"><button class="iconbtn" id="bk">${I.back}</button><button class="chip" id="date" style="border:0;cursor:pointer">${I.cal.replace("<svg", '<svg style="width:14px;height:14px"')} ${S.dates[p.id] ? H(fmtDate(S.dates[p.id])) + " · " + dlText(d) : "Set exam date"}</button></div><div class="gap"></div><div class="eyebrow" style="color:rgba(255,255,255,.75)">${H(p.code)}</div><h1>${H(p.title)}</h1><div class="gap"></div><div class="row wrapr"><span class="chip">${learnedCount(p)}/${p.weeks.length} weeks learned</span>${qa != null ? `<span class="chip">Quiz average ${qa}%</span>` : ""}</div></div>
-  <div class="gap"></div><div class="tools">
+  <div class="gap"></div>${p.drill && p.drill.length ? `<button class="task" id="drl" style="--c:${colorOf(p.id)}"><span class="bar"></span><span class="grow"><span class="tt">${I.target.replace("<svg", '<svg style="width:18px;height:18px;vertical-align:-3px;color:var(--c)"')} Exam drill: scenario questions</span><br><span class="ts">${p.drill.length} likely exam questions decoded, explained and answered · ${drillGot(p)} mastered</span></span><span class="go">${I.next}</span></button><div class="gap"></div>` : ""}<div class="tools">
    <button class="tool" id="gl">${I.eye}<b>Glance all weeks</b><span>Every week on one card. Best the night before.</span></button>
    <button class="tool" id="mx">${I.quiz}<b>Exam quiz</b><span>25 mixed questions from all weeks.</span></button>
    <button class="tool" id="pg">${I.pdf}<b>Glance notes PDF</b><span>Short notes to read anywhere.</span></button>
@@ -319,11 +331,80 @@ function renderCourse(app) {
   <div class="gap2"></div><button class="btn ghost block sm" id="hide">Remove this course from my list</button></div>${dock()}`;
   $("#date").onclick = editDates;
   $("#gl").onclick = () => go({ v: "glanceAll", c: p.id });
+  const drl = $("#drl"); if (drl) drl.onclick = () => go({ v: "drillList", c: p.id });
   $("#mx").onclick = () => go({ v: "quiz", c: p.id, mode: "mix" });
   $("#pg").onclick = () => exportNotes(p, "glance");
   $("#pf").onclick = () => exportNotes(p, "full");
   $$("[data-wk]", app).forEach(b => b.onclick = () => { const n = +b.dataset.wk; go({ v: "week", c: p.id, n, tab: WP(p.id, n).learned ? "glance" : "learn" }); });
   $("#hide").onclick = async () => { if (!await confirmBox(`Remove ${p.code}? Your progress is kept and you can bring it back in Me.`, "Remove")) return; S.hidden.push(p.id); S.plan = null; save(); stack.length = 0; go({ v: "courses" }, false); };
+}
+
+
+/* ---------- exam drill ---------- */
+const METHOD = `<div class="card tint"><div class="eyebrow" style="color:var(--c,var(--ink))">How to answer any scenario question</div><ol class="pts small" style="padding-left:1.2em;margin:.5em 0 0"><li><b>Spot the trigger words</b> in the story (e.g. "simultaneous", "most urgent first", "can't deny sending").</li><li><b>Name the concept</b> in your first sentence.</li><li><b>Define it, then explain how it works</b> in 2–4 points.</li><li><b>Tie it back to the scenario</b> with an example. That's where the last marks are.</li></ol></div>`;
+function renderDrillHome(app) {
+  const cs = courses().filter(p => p.drill && p.drill.length);
+  app.innerHTML = `<div class="wrap"><div class="top"><div class="t"><div class="eyebrow">Scenario questions</div><h1 style="font-size:1.8rem">Exam drill</h1></div></div>
+  <p class="small mute" style="margin-top:0">Your exams are written scenario questions. Each one here shows you how to decode it, explains it with a simple story, and gives the model answer the way markers award points.</p>
+  ${METHOD}<div class="gap2"></div><div class="list">${cs.map(p => { const got = drillGot(p), n = p.drill.length, d = daysLeft(p.id); return `<button class="course" data-dc="${p.id}" style="--c:${colorOf(p.id)}"><span class="badge">${H(p.code).replace(" ", "<br>")}</span><span class="grow"><span class="ct">${H(p.title)}</span><br><span class="cs">${n} questions · ${got} mastered · ${H(dlText(d))}</span><span class="meter"><i style="width:${Math.round(100 * got / n)}%"></i></span></span></button>`; }).join("") || `<div class="card flat empty">No drills loaded yet.</div>`}</div></div>${dock()}`;
+  $$("[data-dc]", app).forEach(b => b.onclick = () => go({ v: "drillList", c: b.dataset.dc }));
+}
+const drillTitle = it => plain(it.s || it.parts[0][0]).replace(/^\([a-z]+\)\s*/i, "");
+function renderDrillList(app) {
+  const p = PK.get(R.c); if (!p || !p.drill) { R = { v: "drill" }; return render(); } withC(p.id);
+  const D = p.drill, st = DR(p.id), nextI = D.findIndex((_, i) => st[i] !== 1);
+  app.innerHTML = `<div class="wrap">${topbar(p.code + " · exam drill", p.title)}
+  <div class="row wrapr"><span class="chip c">${D.length} questions</span><span class="chip good">${drillGot(p)} mastered</span>${drillToday(p.id) ? `<span class="chip">${drillToday(p.id)} done today</span>` : ""}</div><div class="gap"></div>
+  <div class="tools"><button class="tool" id="start">${I.target}<b>${nextI < 0 ? "Practise again" : drillGot(p) ? "Continue drilling" : "Start drilling"}</b><span>${nextI < 0 ? "All mastered. Run through them once more." : "Goes to the next question you haven't mastered."}</span></button>
+  <button class="tool" id="dec">${I.key}<b>Decoder sheet</b><span>Trigger words → topic → what to write. Your cheat-sheet.</span></button></div>
+  <div class="gap2"></div><h2 style="font-size:1.25rem">Questions</h2><div class="gap"></div><div class="list">${D.map((it, i) => { const s = st[i]; return `<button class="wk ${s === 1 ? "mastered" : s === 0 ? "started" : "new"}" data-di="${i}"><span class="n">${s === 1 ? I.check.replace("<svg", '<svg style="width:18px;height:18px"') : i + 1}</span><span class="grow"><span class="wt" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${H(drillTitle(it))}</span><br><span class="ws">${H(it.src || "")} · ${it.parts.length} part${it.parts.length > 1 ? "s" : ""}${s === 1 ? " · mastered" : s === 0 ? " · practise again" : ""}</span></span>${I.next.replace("<svg", '<svg style="width:18px;height:18px;color:var(--mute)"')}</button>`; }).join("")}</div></div>${dock()}`;
+  $("#start").onclick = () => go({ v: "drillItem", c: p.id, i: nextI < 0 ? 0 : nextI, st: 0 });
+  $("#dec").onclick = () => go({ v: "decoder", c: p.id });
+  $$("[data-di]", app).forEach(b => b.onclick = () => go({ v: "drillItem", c: p.id, i: +b.dataset.di, st: 0 }));
+}
+function drillSpeech(p, it, i) {
+  const L = [`${p.code}. Question ${i + 1}.`];
+  if (it.s) L.push(spoken(it.s));
+  it.parts.forEach(pt => L.push(spoken(pt[0])));
+  if (it.decode && it.decode.length) { L.push("Decode it."); it.decode.forEach(([a, b]) => L.push(`When you see ${spoken(a)}, think ${spoken(b)}.`)); }
+  L.push("Get it. " + spoken(it.story));
+  L.push("Model answer.");
+  it.parts.forEach(pt => { L.push(spoken(pt[0])); pt[1].forEach(x => L.push(spoken(x))); if (typeof pt[2] === "string") L.push(spoken(pt[2])); });
+  if (it.tip) L.push("Exam tip. " + spoken(it.tip));
+  return L.join("\n");
+}
+function renderDrillItem(app) {
+  const p = PK.get(R.c); if (!p || !p.drill) { R = { v: "drill" }; return render(); } withC(p.id);
+  const D = p.drill, i = Math.min(R.i || 0, D.length - 1), it = D[i], stg = R.st || 0, st = DR(p.id)[i];
+  const qs = `<div class="panel"><div class="ph">${I.q} ${H(it.src || "Question")}</div>${it.s ? `<p style="font-weight:600">${F(it.s)}</p>` : ""}<ol class="pts" style="padding-left:1.1em">${it.parts.map(pt => `<li style="list-style:none;margin-left:-1.1em">${F(pt[0])}</li>`).join("")}</ol></div>`;
+  const dec = stg >= 1 ? `<div class="panel pic"><div class="ph">${I.key} Decode it</div>${(it.decode || []).map(([a, b]) => `<p>“${F(a)}” → <b>${F(b)}</b></p>`).join("")}</div>` : "";
+  const story = stg >= 2 ? `<div class="panel lock" style="background:var(--warn-soft);border-color:transparent"><div class="ph" style="color:var(--warn)">${I.bulb} Get it</div><p>${F(it.story)}</p></div>` : "";
+  const ans = stg >= 3 ? `<div class="panel ex"><div class="ph">${I.check} Model answer</div>${it.parts.map(pt => `<p style="font-weight:700;margin-top:.8em">${F(pt[0])}</p>${ptsHtml(pt[1])}${typeof pt[2] === "string" ? `<p class="small"><i>${F(pt[2])}</i></p>` : ""}`).join("")}</div>${it.tip ? `<div class="panel" style="background:var(--c-soft);border-color:transparent"><div class="ph" style="color:var(--c)">${I.spark} Exam tip</div><p>${F(it.tip)}</p></div>` : ""}` : "";
+  const nextBtn = stg === 0 ? `<button class="btn c block" id="adv">${I.key} Decode it</button><p class="tiny mute center">First try to name the topic in your head.</p>`
+    : stg === 1 ? `<button class="btn c block" id="adv">${I.bulb} Explain it simply</button>`
+    : stg === 2 ? `<button class="btn c block" id="adv">${I.check} Show the model answer</button><p class="tiny mute center">Say 3 points out loud before you look.</p>`
+    : `<div class="row"><button class="btn ghost grow" id="again">${I.redo} Practise again</button><button class="btn c grow" id="got">${I.check} Got it</button></div>`;
+  app.innerHTML = `<div class="wrap nodock">${topbar(`${p.code} · drill ${i + 1} of ${D.length}`, st === 1 ? "Mastered ✓" : "Scenario question", `<button class="btn soft sm" data-listen id="ls">${I.play} Listen</button>`)}
+  ${qs}${dec}${story}${ans}<div class="gap"></div>${nextBtn}
+  ${stg < 3 ? `<div class="gap"></div><button class="btn ghost block sm" id="all">Show everything</button>` : ""}
+  <div class="gap"></div><div class="row"><button class="btn ghost grow sm" id="pv" ${i === 0 ? "disabled" : ""}>${I.back} Previous</button><button class="btn ghost grow sm" id="nx" ${i === D.length - 1 ? "disabled" : ""}>Next ${I.next}</button></div></div>`;
+  const move = j => { stopSpeak(); R = { v: "drillItem", c: p.id, i: j, st: 0 }; render(); window.scrollTo(0, 0); };
+  const mark = v => { const was = DR(p.id)[i]; DR(p.id)[i] = v; if (was == null || was !== v || v === 1) { const k = dayKey(); if (!S.drillDay || S.drillDay.day !== k) S.drillDay = { day: k, n: {} }; S.drillDay.n[p.id] = (S.drillDay.n[p.id] || 0) + 1; } save(); };
+  const adv = $("#adv", app); if (adv) adv.onclick = () => { R.st = stg + 1; render(); };
+  const all = $("#all", app); if (all) all.onclick = () => { R.st = 3; render(); };
+  const got = $("#got", app); if (got) got.onclick = () => { mark(1); const n = D.findIndex((_, j) => j > i && DR(p.id)[j] !== 1); if (n < 0 && D.every((_, j) => DR(p.id)[j] === 1)) { toast(`All ${D.length} ${p.code} questions mastered!`); stack.length ? back() : go({ v: "drillList", c: p.id }, false); } else move(n < 0 ? D.findIndex((_, j) => DR(p.id)[j] !== 1) : n); };
+  const ag = $("#again", app); if (ag) ag.onclick = () => { mark(0); toast("Marked to practise again."); if (i < D.length - 1) move(i + 1); else { stack.length ? back() : go({ v: "drillList", c: p.id }, false); } };
+  $("#pv", app).onclick = () => i > 0 && move(i - 1);
+  $("#nx", app).onclick = () => i < D.length - 1 && move(i + 1);
+  $("#ls", app).onclick = e => { if (!speaking && stg < 3) { R.st = 3; render(); speak(drillSpeech(p, it, i), $("#ls")); return; } speak(drillSpeech(p, it, i), e.currentTarget); };
+}
+function renderDecoder(app) {
+  const p = PK.get(R.c); if (!p || !p.decoder) { R = { v: "drill" }; return render(); } withC(p.id);
+  app.innerHTML = `<div class="wrap nodock">${topbar(p.code + " · decoder", "Trigger words → topic", `<button class="btn soft sm" data-listen id="ls">${I.play} Listen</button>`)}
+  <p class="small mute" style="margin-top:0">If the question contains these words, it's asking about this topic. Write the points on the right.</p>
+  ${tableHtml({ h: ["If the question says…", "It's about", "Write this"], r: p.decoder.map(([a, b, c]) => [a, "**" + b + "**", c]) })}
+  <div class="gap"></div>${METHOD}</div>`;
+  $("#ls", app).onclick = e => speak(p.decoder.map(([a, b, c]) => `If you see ${spoken(a)}: it's ${spoken(b)}. ${spoken(c)}`).join("\n"), e.currentTarget);
 }
 
 /* ---------- glance ---------- */
