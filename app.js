@@ -3,7 +3,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const VERSION = "3.1.0";
+const VERSION = "3.2.0";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const H = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -11,7 +11,7 @@ const BASE = () => { const b = document.baseURI; return b.slice(0, b.lastIndexOf
 const NATIVE = () => !!(window.WWCap && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) || !!window.WW_FORCE_NATIVE;
 const DAY = 864e5;
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
-const dayKey = (t = today()) => new Date(t).toISOString().slice(0, 10);
+const dayKey = (t = today()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const arr = x => Array.isArray(x) ? x : x ? [x] : [];
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -58,7 +58,7 @@ const DB = (() => {
 
 /* ---------- state ---------- */
 let S = null;
-const fresh = () => ({ v: 3, name: "", dept: "", level: "", sem: "", dates: {}, datesAsked: false, prog: {}, mistakes: [], hidden: [], theme: "auto", fs: 16, lineBag: [], onboarded: false, last: null, plan: null, catChecked: 0, streak: { day: "", n: 0 }, drill: {}, drillDay: null });
+const fresh = () => ({ v: 3, name: "", dept: "", level: "", sem: "", dates: {}, datesAsked: false, prog: {}, mistakes: [], hidden: [], theme: "auto", fs: 16, lineBag: [], onboarded: false, last: null, plan: null, catChecked: 0, streak: { day: "", n: 0 }, drill: {}, drillDay: null, att: [], due: {}, ans: {}, diag: null, shared: 0 });
 let saveT = null;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => DB.set("s3", S).catch(() => { }), 120); };
 
@@ -119,11 +119,13 @@ const drillGot = p => (p.drill || []).filter((_, i) => DR(p.id)[i] === 1).length
 const drillToday = cid => (S.drillDay && S.drillDay.day === dayKey() && S.drillDay.n[cid]) || 0;
 function buildPlan() {
   const tasks = [];
+  if (!S.diag && courses().some(p => p.drill && p.drill.length)) tasks.push({ k: "diag", c: courses()[0].id, kind: "diag", t: "Start here: 5-question diagnostic", s: "One cold question per course · ~40 min · shows your weak spot" });
   for (const p of courses()) {
-    const dl = daysLeft(p.id), left = drillLeft(p);
-    if (!p.drill || !p.drill.length || (dl != null && dl < 0) || !left) continue;
-    const q = Math.min(left, Math.max(3, Math.ceil(left / Math.max(1, dl == null ? 4 : dl))));
-    tasks.push({ k: `${p.id}:drill`, c: p.id, kind: "drill", q, t: `${p.code}: exam drill`, s: `Do ${q} scenario question${q > 1 ? "s" : ""} · ${left} left to master` });
+    const dl = daysLeft(p.id), left = drillLeft(p), due = dueList(p).length;
+    if (!p.drill || !p.drill.length || (dl != null && dl < 0) || (!left && !due)) continue;
+    const q = Math.min(8, Math.max(3, due + Math.ceil(left / Math.max(1, dl == null ? 4 : dl))));
+    tasks.push({ k: `${p.id}:drill`, c: p.id, kind: "drill", q, t: `${p.code}: write and mark ${q} scenario answers`, s: `${due ? `${due} cold re-test${due > 1 ? "s" : ""} first · ` : ""}${left} left to master · most-asked first` });
+    if (dl != null && dl <= 1) tasks.push({ k: `${p.id}:mock`, c: p.id, kind: "mock", t: `${p.code}: timed mock exam`, s: "4 cold questions · mark yourself · ~45 min" });
   }
   for (const p of courses()) {
     const dl = daysLeft(p.id), left = p.weeks.filter(w => !WP(p.id, w.n).learned);
@@ -138,11 +140,11 @@ function buildPlan() {
   return tasks;
 }
 function todayPlan() {
-  const k = dayKey(), sig = JSON.stringify(["d1", S.dates, courseIds(), S.dept, S.level, S.sem]);
+  const k = dayKey(), sig = JSON.stringify(["d2", !!S.diag, S.dates, courseIds(), S.dept, S.level, S.sem]);
   if (!S.plan || S.plan.day !== k || S.plan.sig !== sig) { S.plan = { day: k, sig, tasks: buildPlan() }; save(); }
   return S.plan.tasks;
 }
-const taskDone = t => t.kind === "drill" ? (drillToday(t.c) >= (t.q || 3) || !drillLeft(PK.get(t.c) || {})) : t.kind === "learn" ? WP(t.c, t.n).learned && WP(t.c, t.n).quiz != null : t.kind === "glanceAll" ? (S.doneToday || {})[t.k] === dayKey() : t.kind === "mix" ? (S.doneToday || {})[t.k] === dayKey() : false;
+const taskDone = t => t.kind === "diag" ? !!S.diag : t.kind === "mock" ? (S.att || []).some(a => a.c === t.c && a.mode === "mock" && a.d === dayKey()) : t.kind === "drill" ? (drillToday(t.c) >= (t.q || 3) || (!drillLeft(PK.get(t.c) || {}) && !dueList(PK.get(t.c) || {}).length)) : t.kind === "learn" ? WP(t.c, t.n).learned && WP(t.c, t.n).quiz != null : t.kind === "glanceAll" ? (S.doneToday || {})[t.k] === dayKey() : t.kind === "mix" ? (S.doneToday || {})[t.k] === dayKey() : false;
 const markDone = k => { S.doneToday = S.doneToday || {}; S.doneToday[k] = dayKey(); save(); };
 
 /* ---------- text formatting ---------- */
@@ -194,8 +196,8 @@ function topicSpeech(t) {
 
 /* ---------- UI helpers ---------- */
 let R = { v: "today" }; const stack = [];
-function go(r, push = true) { stopSpeak(); if (push) stack.push(R); R = r; render(); window.scrollTo(0, 0); }
-function back() { stopSpeak(); if (!stack.length) { if (R.v !== "today" && S.onboarded) { R = { v: "today" }; render(); return true; } return false; } R = stack.pop(); render(); return true; }
+function go(r, push = true) { stopSpeak(); if (typeof stopTick === "function") stopTick(); if (push) stack.push(R); R = r; render(); window.scrollTo(0, 0); }
+function back() { stopSpeak(); if (typeof stopTick === "function") stopTick(); if (!stack.length) { if (R.v !== "today" && S.onboarded) { R = { v: "today" }; render(); return true; } return false; } R = stack.pop(); render(); return true; }
 function toast(m, ms = 2600) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
 function sheet(html, wire) { const s = $("#sheet"); s.innerHTML = `<div class="in">${html}</div>`; s.hidden = false; s.onclick = e => { if (e.target === s) closeSheet(); }; wire && wire(s); }
 function closeSheet() { const s = $("#sheet"); s.hidden = true; s.innerHTML = ""; }
@@ -229,7 +231,7 @@ const dlText = d => d == null ? "No date yet" : d < 0 ? "Exam done" : d === 0 ? 
 async function render() {
   const app = $("#app"); resetC();
   if (!S.onboarded) { renderOnboard(app); return; }
-  const V = { today: renderToday, courses: renderCourses, glance: renderGlancePick, me: renderMe, course: renderCourse, week: renderWeek, quiz: renderQuiz, glanceAll: renderGlanceAll, done: renderDone, drill: renderDrillHome, drillList: renderDrillList, drillItem: renderDrillItem, decoder: renderDecoder }[R.v] || renderToday;
+  const V = { today: renderToday, courses: renderCourses, glance: renderGlancePick, me: renderMe, course: renderCourse, week: renderWeek, quiz: renderQuiz, glanceAll: renderGlanceAll, done: renderDone, drill: renderDrillHome, drillList: renderDrillList, drillItem: renderDrillItem, decoder: renderDecoder, qreport: renderQReport, errors: renderErrors, progress: renderProgress, examMap: renderExamMap }[R.v] || renderToday;
   V(app); wireCommon(app);
 }
 
@@ -295,7 +297,7 @@ function renderToday(app) {
   ${last ? `<div class="gap2"></div><button class="task" id="cont" style="--c:${colorOf(last.c)}"><span class="bar"></span><span class="grow"><span class="ts">Continue where you stopped</span><br><span class="tt">${H(PK.get(last.c).code)} · Week ${last.n}: ${H((PK.get(last.c).weeks.find(w => w.n === last.n) || {}).title || "")}</span></span><span class="go">${I.next}</span></button>` : ""}
   ${mistakes.length ? `<div class="gap"></div><button class="task" id="mist" style="--c:var(--bad);--c-soft:var(--bad-soft)"><span class="bar"></span><span class="grow"><span class="tt">Fix your mistakes</span><br><span class="ts">${mistakes.length} question${mistakes.length > 1 ? "s" : ""} you got wrong · answer each right to clear it</span></span><span class="go">${I.redo}</span></button>` : ""}
   <div class="gap2"></div><h2 style="font-size:1.3rem">Your courses</h2><div class="gap"></div><div class="list">${cs.map(courseCard).join("")}</div></div>${dock()}`;
-  $$("[data-task]", app).forEach(b => b.onclick = () => { const t = tasks[+b.dataset.task]; if (t.kind === "drill") go({ v: "drillList", c: t.c }); else if (t.kind === "learn") go({ v: "week", c: t.c, n: t.n, tab: "learn" }); else if (t.kind === "glanceAll") { markDone(t.k); go({ v: "glanceAll", c: t.c }); } else go({ v: "quiz", c: t.c, mode: "mix", task: t.k }); });
+  $$("[data-task]", app).forEach(b => b.onclick = () => { const t = tasks[+b.dataset.task]; if (t.kind === "diag") startDiag(); else if (t.kind === "mock") startMock([t.c], 4); else if (t.kind === "drill") go({ v: "drillList", c: t.c }); else if (t.kind === "learn") go({ v: "week", c: t.c, n: t.n, tab: "learn" }); else if (t.kind === "glanceAll") { markDone(t.k); go({ v: "glanceAll", c: t.c }); } else go({ v: "quiz", c: t.c, mode: "mix", task: t.k }); });
   wireCourseCards(app);
   const ad = $("#adddates"); if (ad) ad.onclick = editDates;
   const ct = $("#cont"); if (ct) ct.onclick = () => go({ v: "week", c: last.c, n: last.n, tab: "learn" });
@@ -342,24 +344,58 @@ function renderCourse(app) {
 
 /* ---------- exam drill ---------- */
 const METHOD = `<div class="card tint"><div class="eyebrow" style="color:var(--c,var(--ink))">How to answer any scenario question</div><ol class="pts small" style="padding-left:1.2em;margin:.5em 0 0"><li><b>Spot the trigger words</b> in the story (e.g. "simultaneous", "most urgent first", "can't deny sending").</li><li><b>Name the concept</b> in your first sentence.</li><li><b>Define it, then explain how it works</b> in 2–4 points.</li><li><b>Tie it back to the scenario</b> with an example. That's where the last marks are.</li></ol></div>`;
+const drillTitle = it => plain(it.s || it.parts[0][0]).replace(/^\([a-z]+\)\s*/i, "");
+const plusDays = n => dayKey(today() + n * DAY);
+/* rubric: every model-answer point is one mark; points in brackets are extras */
+const reqPts = it => { const L = []; it.parts.forEach((pt, a) => pt[1].forEach((x, b) => { if (!/^\(/.test(x.trim())) L.push([a, b]); })); return L; };
+const skel = x => { const b = [...String(x).matchAll(/\*\*(.+?)\*\*/g)].map(m => m[1]); return b.length ? b.join(" · ") + " …" : plain(x).split(/\s+/).slice(0, 4).join(" ") + " …"; };
+const attemptsOf = (c, i) => (S.att || []).filter(a => a.c === c && a.i === i);
+const lastAtt = (c, i) => { const a = attemptsOf(c, i); return a[a.length - 1]; };
+const isDue = (c, i) => { const d = (S.due[c] || {})[i]; return d && d <= dayKey(); };
+const dueList = p => (p.drill || []).map((_, i) => i).filter(i => isDue(p.id, i));
+const minsFor = it => Math.min(15, Math.max(4, it.parts.length * 4));
+let TICK = null; const stopTick = () => { clearInterval(TICK); TICK = null; };
+const fmtT = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+function tierOf(p, i) { const it = p.drill[i], H2 = p.examMap ? p.examMap.heat : []; let best = 0; (it.w || []).forEach(w => { const h = H2[w - 1]; if (h) best = Math.max(best, h.tier === "high" ? 3 : h.tier === "medium" ? 2 : 1); }); return best; }
+function recordAttempt(p, i, pct, extra) {
+  const k = dayKey(); S.att = S.att || []; S.att.push(Object.assign({ c: p.id, i, d: k, t: Date.now(), pct }, extra)); if (S.att.length > 1500) S.att = S.att.slice(-1500);
+  S.due[p.id] = S.due[p.id] || {};
+  if (pct >= 70) { DR(p.id)[i] = 1; const n = attemptsOf(p.id, i).filter(a => a.pct >= 70).length; if (n >= 2) delete S.due[p.id][i]; else S.due[p.id][i] = plusDays(2); }
+  else { DR(p.id)[i] = 0; S.due[p.id][i] = plusDays(1); }
+  if (!S.drillDay || S.drillDay.day !== k) S.drillDay = { day: k, n: {} }; S.drillDay.n[p.id] = (S.drillDay.n[p.id] || 0) + 1; save();
+}
 function renderDrillHome(app) {
   const cs = courses().filter(p => p.drill && p.drill.length);
+  const due = cs.reduce((a, p) => a + dueList(p).length, 0), errN = errorItems().length;
   app.innerHTML = `<div class="wrap"><div class="top"><div class="t"><div class="eyebrow">Scenario questions</div><h1 style="font-size:1.8rem">Exam drill</h1></div></div>
-  <p class="small mute" style="margin-top:0">Your exams are written scenario questions. Each one here shows you how to decode it, explains it with a simple story, and gives the model answer the way markers award points.</p>
-  ${METHOD}<div class="gap2"></div><div class="list">${cs.map(p => { const got = drillGot(p), n = p.drill.length, d = daysLeft(p.id); return `<button class="course" data-dc="${p.id}" style="--c:${colorOf(p.id)}"><span class="badge">${H(p.code).replace(" ", "<br>")}</span><span class="grow"><span class="ct">${H(p.title)}</span><br><span class="cs">${n} questions · ${got} mastered · ${H(dlText(d))}</span><span class="meter"><i style="width:${Math.round(100 * got / n)}%"></i></span></span></button>`; }).join("") || `<div class="card flat empty">No drills loaded yet.</div>`}</div></div>${dock()}`;
+  <p class="small mute" style="margin-top:0">Your exams are written scenario questions. Reading answers isn't enough. Write first, then mark yourself against the model answer.</p>
+  <div class="tools">
+   <button class="tool" id="dg">${I.flask}<b>${S.diag ? "Retake diagnostic" : "Start here: diagnostic"}</b><span>One cold question per course. Shows where you break down.</span></button>
+   <button class="tool" id="mk">${I.quiz}<b>Mock exam</b><span>Timed, mixed questions. Write, then mark.</span></button>
+   <button class="tool" id="er">${I.redo}<b>Error log${errN ? ` · ${errN}` : ""}</b><span>Every point you missed, and re-tests${due ? ` (${due} due today)` : ""}.</span></button>
+   <button class="tool" id="pr">${I.spark}<b>Progress</b><span>Your cold scores day by day, and coverage.</span></button></div>
+  ${S.diag ? diagSummary() : ""}
+  <div class="gap2"></div><h2 style="font-size:1.25rem">Courses</h2><div class="gap"></div><div class="list">${cs.map(p => { const got = drillGot(p), n = p.drill.length, d = daysLeft(p.id), du = dueList(p).length; return `<button class="course" data-dc="${p.id}" style="--c:${colorOf(p.id)}"><span class="badge">${H(p.code).replace(" ", "<br>")}</span><span class="grow"><span class="ct">${H(p.title)}</span><br><span class="cs">${n} questions · ${got} mastered${du ? ` · ${du} to re-test` : ""} · ${H(dlText(d))}</span><span class="meter"><i style="width:${Math.round(100 * got / n)}%"></i></span></span></button>`; }).join("") || `<div class="card flat empty">No drills loaded yet.</div>`}</div>
+  <div class="gap2"></div>${METHOD}</div>${dock()}`;
   $$("[data-dc]", app).forEach(b => b.onclick = () => go({ v: "drillList", c: b.dataset.dc }));
+  $("#dg").onclick = startDiag; $("#mk").onclick = mockSetup; $("#er").onclick = () => go({ v: "errors" }); $("#pr").onclick = () => go({ v: "progress" });
 }
-const drillTitle = it => plain(it.s || it.parts[0][0]).replace(/^\([a-z]+\)\s*/i, "");
 function renderDrillList(app) {
   const p = PK.get(R.c); if (!p || !p.drill) { R = { v: "drill" }; return render(); } withC(p.id);
-  const D = p.drill, st = DR(p.id), nextI = D.findIndex((_, i) => st[i] !== 1);
+  const D = p.drill, st = DR(p.id), du = dueList(p);
+  const order = D.map((_, i) => i).sort((a, b) => tierOf(p, b) - tierOf(p, a) || a - b);
+  const nextI = du.length ? du[0] : order.find(i => st[i] !== 1);
+  const tl = ["", "Less asked", "Often asked", "Most asked"], tc = ["", "", "warn", "bad"];
   app.innerHTML = `<div class="wrap">${topbar(p.code + " · exam drill", p.title)}
-  <div class="row wrapr"><span class="chip c">${D.length} questions</span><span class="chip good">${drillGot(p)} mastered</span>${drillToday(p.id) ? `<span class="chip">${drillToday(p.id)} done today</span>` : ""}</div><div class="gap"></div>
-  <div class="tools"><button class="tool" id="start">${I.target}<b>${nextI < 0 ? "Practise again" : drillGot(p) ? "Continue drilling" : "Start drilling"}</b><span>${nextI < 0 ? "All mastered. Run through them once more." : "Goes to the next question you haven't mastered."}</span></button>
-  <button class="tool" id="dec">${I.key}<b>Decoder sheet</b><span>Trigger words → topic → what to write. Your cheat-sheet.</span></button></div>
-  <div class="gap2"></div><h2 style="font-size:1.25rem">Questions</h2><div class="gap"></div><div class="list">${D.map((it, i) => { const s = st[i]; return `<button class="wk ${s === 1 ? "mastered" : s === 0 ? "started" : "new"}" data-di="${i}"><span class="n">${s === 1 ? I.check.replace("<svg", '<svg style="width:18px;height:18px"') : i + 1}</span><span class="grow"><span class="wt" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${H(drillTitle(it))}</span><br><span class="ws">${H(it.src || "")} · ${it.parts.length} part${it.parts.length > 1 ? "s" : ""}${s === 1 ? " · mastered" : s === 0 ? " · practise again" : ""}</span></span>${I.next.replace("<svg", '<svg style="width:18px;height:18px;color:var(--mute)"')}</button>`; }).join("")}</div></div>${dock()}`;
-  $("#start").onclick = () => go({ v: "drillItem", c: p.id, i: nextI < 0 ? 0 : nextI, st: 0 });
-  $("#dec").onclick = () => go({ v: "decoder", c: p.id });
+  <div class="row wrapr"><span class="chip c">${D.length} questions</span><span class="chip good">${drillGot(p)} mastered</span>${du.length ? `<span class="chip bad">${du.length} to re-test</span>` : ""}${drillToday(p.id) ? `<span class="chip">${drillToday(p.id)} done today</span>` : ""}</div><div class="gap"></div>
+  <div class="tools"><button class="tool" id="start">${I.target}<b>${du.length ? "Re-test weak ones" : nextI == null ? "Practise again" : drillGot(p) ? "Continue" : "Start drilling"}</b><span>${du.length ? "Cold re-tests of questions you scored under 70% on." : "Most-asked topics first."}</span></button>
+  <button class="tool" id="map">${I.eye}<b>Exam map</b><span>Which weeks the course and past papers ask about most.</span></button>
+  <button class="tool" id="dec">${I.key}<b>Decoder sheet</b><span>Trigger words → topic → what to write.</span></button>
+  <button class="tool" id="mk">${I.quiz}<b>Mock exam</b><span>${H(p.code)} only, timed.</span></button></div>
+  <div class="gap2"></div><h2 style="font-size:1.25rem">Questions, most asked first</h2><div class="gap"></div><div class="list">${order.map(i => { const it = D[i], s = st[i], la = lastAtt(p.id, i), t = tierOf(p, i); return `<button class="wk ${s === 1 ? "mastered" : s === 0 ? "started" : "new"}" data-di="${i}"><span class="n">${s === 1 ? I.check.replace("<svg", '<svg style="width:18px;height:18px"') : i + 1}</span><span class="grow"><span class="wt" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${H(drillTitle(it))}</span><br><span class="ws">${t ? `<span class="chip ${tc[t]}" style="font-size:.66rem;padding:1px 7px">${tl[t]}</span> ` : ""}${H(it.src || "")}${la ? ` · last ${la.pct}%` : ""}${isDue(p.id, i) ? " · re-test due" : ""}</span></span>${I.next.replace("<svg", '<svg style="width:18px;height:18px;color:var(--mute)"')}</button>`; }).join("")}</div></div>${dock()}`;
+  $("#start").onclick = () => go({ v: "drillItem", c: p.id, i: nextI == null ? order[0] : nextI, st: 0, cold: du.length > 0 });
+  $("#dec").onclick = () => go({ v: "decoder", c: p.id }); $("#map").onclick = () => go({ v: "examMap", c: p.id });
+  $("#mk").onclick = () => startMock([p.id], 4);
   $$("[data-di]", app).forEach(b => b.onclick = () => go({ v: "drillItem", c: p.id, i: +b.dataset.di, st: 0 }));
 }
 function drillSpeech(p, it, i) {
@@ -373,30 +409,157 @@ function drillSpeech(p, it, i) {
   if (it.tip) L.push("Exam tip. " + spoken(it.tip));
   return L.join("\n");
 }
+const QKEY = (c, i) => c + ":" + i;
+function shareText(p, it, i) {
+  const ans = (S.ans || {})[QKEY(p.id, i)] || "[I wrote my answer on paper. Photo attached.]";
+  const pts = reqPts(it).map(([a, b], k) => `${k + 1}. ${plain(it.parts[a][1][b])}`).join("\n");
+  return `${p.code} exam drill: please mark my answer\n\nQUESTION\n${it.s ? plain(it.s) + "\n" : ""}${it.parts.map(pt => plain(pt[0])).join("\n")}\n\nMY ANSWER\n${ans}\n\nMARKING POINTS (1 mark each, out of ${reqPts(it).length})\n${pts}\n\nReply with my score and what I missed. Thanks!`;
+}
+async function shareForMarking(p, it, i) {
+  const text = shareText(p, it, i); S.shared = (S.shared || 0) + 1; save();
+  try { if (NATIVE() && WWCap.Share) { await WWCap.Share.share({ title: "Mark my answer", text }); return; } if (navigator.share) { await navigator.share({ title: "Mark my answer", text }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(text); toast("Copied. Paste it to a mate on WhatsApp to mark."); } catch (e) { sheet(`<h3>Send this to a mate</h3><textarea style="width:100%;height:50vh" readonly>${H(text)}</textarea>`); }
+}
 function renderDrillItem(app) {
   const p = PK.get(R.c); if (!p || !p.drill) { R = { v: "drill" }; return render(); } withC(p.id);
-  const D = p.drill, i = Math.min(R.i || 0, D.length - 1), it = D[i], stg = R.st || 0, st = DR(p.id)[i];
-  const qs = `<div class="panel"><div class="ph">${I.q} ${H(it.src || "Question")}</div>${it.s ? `<p style="font-weight:600">${F(it.s)}</p>` : ""}<ol class="pts" style="padding-left:1.1em">${it.parts.map(pt => `<li style="list-style:none;margin-left:-1.1em">${F(pt[0])}</li>`).join("")}</ol></div>`;
-  const dec = stg >= 1 ? `<div class="panel pic"><div class="ph">${I.key} Decode it</div>${(it.decode || []).map(([a, b]) => `<p>“${F(a)}” → <b>${F(b)}</b></p>`).join("")}</div>` : "";
-  const story = stg >= 2 ? `<div class="panel lock" style="background:var(--warn-soft);border-color:transparent"><div class="ph" style="color:var(--warn)">${I.bulb} Get it</div><p>${F(it.story)}</p></div>` : "";
-  const ans = stg >= 3 ? `<div class="panel ex"><div class="ph">${I.check} Model answer</div>${it.parts.map(pt => `<p style="font-weight:700;margin-top:.8em">${F(pt[0])}</p>${ptsHtml(pt[1])}${typeof pt[2] === "string" ? `<p class="small"><i>${F(pt[2])}</i></p>` : ""}`).join("")}</div>${it.tip ? `<div class="panel" style="background:var(--c-soft);border-color:transparent"><div class="ph" style="color:var(--c)">${I.spark} Exam tip</div><p>${F(it.tip)}</p></div>` : ""}` : "";
-  const nextBtn = stg === 0 ? `<button class="btn c block" id="adv">${I.key} Decode it</button><p class="tiny mute center">First try to name the topic in your head.</p>`
-    : stg === 1 ? `<button class="btn c block" id="adv">${I.bulb} Explain it simply</button>`
-    : stg === 2 ? `<button class="btn c block" id="adv">${I.check} Show the model answer</button><p class="tiny mute center">Say 3 points out loud before you look.</p>`
-    : `<div class="row"><button class="btn ghost grow" id="again">${I.redo} Practise again</button><button class="btn c grow" id="got">${I.check} Got it</button></div>`;
-  app.innerHTML = `<div class="wrap nodock">${topbar(`${p.code} · drill ${i + 1} of ${D.length}`, st === 1 ? "Mastered ✓" : "Scenario question", `<button class="btn soft sm" data-listen id="ls">${I.play} Listen</button>`)}
-  ${qs}${dec}${story}${ans}<div class="gap"></div>${nextBtn}
-  ${stg < 3 ? `<div class="gap"></div><button class="btn ghost block sm" id="all">Show everything</button>` : ""}
-  <div class="gap"></div><div class="row"><button class="btn ghost grow sm" id="pv" ${i === 0 ? "disabled" : ""}>${I.back} Previous</button><button class="btn ghost grow sm" id="nx" ${i === D.length - 1 ? "disabled" : ""}>Next ${I.next}</button></div></div>`;
-  const move = j => { stopSpeak(); R = { v: "drillItem", c: p.id, i: j, st: 0 }; render(); window.scrollTo(0, 0); };
-  const mark = v => { const was = DR(p.id)[i]; DR(p.id)[i] = v; if (was == null || was !== v || v === 1) { const k = dayKey(); if (!S.drillDay || S.drillDay.day !== k) S.drillDay = { day: k, n: {} }; S.drillDay.n[p.id] = (S.drillDay.n[p.id] || 0) + 1; } save(); };
-  const adv = $("#adv", app); if (adv) adv.onclick = () => { R.st = stg + 1; render(); };
-  const all = $("#all", app); if (all) all.onclick = () => { R.st = 3; render(); };
-  const got = $("#got", app); if (got) got.onclick = () => { mark(1); const n = D.findIndex((_, j) => j > i && DR(p.id)[j] !== 1); if (n < 0 && D.every((_, j) => DR(p.id)[j] === 1)) { toast(`All ${D.length} ${p.code} questions mastered!`); stack.length ? back() : go({ v: "drillList", c: p.id }, false); } else move(n < 0 ? D.findIndex((_, j) => DR(p.id)[j] !== 1) : n); };
-  const ag = $("#again", app); if (ag) ag.onclick = () => { mark(0); toast("Marked to practise again."); if (i < D.length - 1) move(i + 1); else { stack.length ? back() : go({ v: "drillList", c: p.id }, false); } };
-  $("#pv", app).onclick = () => i > 0 && move(i - 1);
-  $("#nx", app).onclick = () => i < D.length - 1 && move(i + 1);
-  $("#ls", app).onclick = e => { if (!speaking && stg < 3) { R.st = 3; render(); speak(drillSpeech(p, it, i), $("#ls")); return; } speak(drillSpeech(p, it, i), e.currentTarget); };
+  const D = p.drill, i = Math.min(R.i || 0, D.length - 1), it = D[i], st = DR(p.id)[i];
+  const Q = R.q, inQ = !!Q, mode = R.mode || "drill", test = inQ || R.cold;
+  if (R.st == null) R.st = 0; const stg = R.st;
+  const key = QKEY(p.id, i); S.ans = S.ans || {}; R.tick = R.tick || {};
+  const qs = `<div class="panel"><div class="ph">${I.q} ${H(it.src || "Question")}${test ? " · cold" : ""}</div>${it.s ? `<p style="font-weight:600">${F(it.s)}</p>` : ""}${it.parts.map(pt => `<p>${F(pt[0])}</p>`).join("")}<p class="tiny mute" style="margin-top:.6em">About ${reqPts(it).length} marking points · aim for ${minsFor(it)} min</p></div>`;
+  const writing = stg < 4 ? `<div class="panel" id="wp"><div class="ph">${I.pen} Write your answer first <span class="grow"></span><b id="tm" style="font-variant-numeric:tabular-nums;color:var(--ink)">${R.t0 ? fmtT(Math.round((Date.now() - R.t0) / 1000)) : fmtT(minsFor(it) * 60)}</b></div>
+     ${R.t0 ? `<textarea id="ta" rows="7" placeholder="Type here, or write on paper and just use the timer. Start by naming the concept." style="width:100%;border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit;background:var(--bg);color:var(--ink)">${H(S.ans[key] || "")}</textarea>` : `<p class="small mute">Answer before you look: name the concept, define it, explain how it works, tie it to the scenario. Use paper or type here.</p><button class="btn soft block" id="tw">${I.pen} Start ${minsFor(it)}-minute timer</button>`}</div>` : "";
+  const dec = !test && stg >= 1 ? `<div class="panel pic"><div class="ph">${I.key} Decode it</div>${(it.decode || []).map(([a, b]) => `<p>“${F(a)}” → <b>${F(b)}</b></p>`).join("")}</div>` : "";
+  const story = !test && stg >= 2 ? `<div class="panel lock" style="background:var(--warn-soft);border-color:transparent"><div class="ph" style="color:var(--warn)">${I.bulb} Get it</div><p>${F(it.story)}</p></div>` : "";
+  const sk = !test && stg === 3 ? `<div class="panel" style="border-style:dashed"><div class="ph">${I.eye} Answer skeleton: fill in the rest out loud</div>${it.parts.map(pt => `<p style="font-weight:700;margin:.6em 0 .2em">${F(pt[0])}</p><ul class="pts small">${pt[1].map(x => `<li>${F(skel(x))}</li>`).join("")}</ul>`).join("")}</div>` : "";
+  let ans = "";
+  if (stg >= 4) {
+    const marked = R.saved != null;
+    ans = `${test ? `<div class="panel pic"><div class="ph">${I.key} Trigger words</div>${(it.decode || []).map(([a, b]) => `<p>“${F(a)}” → <b>${F(b)}</b></p>`).join("")}</div>` : ""}
+    <div class="panel ex"><div class="ph">${I.check} Model answer: tick every point you wrote (or said in other words)</div>${it.parts.map((pt, a) => `<p style="font-weight:700;margin-top:.8em">${F(pt[0])}</p><div class="rub">${pt[1].map((x, b) => { const opt = /^\(/.test(x.trim()), on = R.tick[a + "." + b]; return `<button class="rp${on ? " on" : ""}${opt ? " opt" : ""}" data-rp="${a}.${b}" ${marked ? "disabled" : ""}><span class="bx">${on ? I.check : ""}</span><span>${F(x)}</span></button>`; }).join("")}</div>${typeof pt[2] === "string" ? `<p class="small"><i>${F(pt[2])}</i></p>` : ""}`).join("")}</div>
+    ${S.ans[key] ? `<div class="panel"><div class="ph">${I.pen} What you wrote</div><p class="small" style="white-space:pre-wrap">${H(S.ans[key])}</p></div>` : ""}
+    ${it.tip ? `<div class="panel" style="background:var(--c-soft);border-color:transparent"><div class="ph" style="color:var(--c)">${I.spark} Exam tip</div><p>${F(it.tip)}</p></div>` : ""}
+    ${!marked ? `<div class="card flat"><b class="small">Did your first sentence name the right concept?</b><div class="gap"></div><div class="row"><button class="btn sm grow ${R.named === true ? "c" : "ghost"}" data-nm="1">Yes</button><button class="btn sm grow ${R.named === false ? "c" : "ghost"}" data-nm="0">No / didn't write</button></div></div>` : `<div class="card ${R.saved >= 70 ? "good" : "tint"} center"><div class="score">${R.saved}%</div><div class="small">${R.saved >= 70 ? "Pass level. It comes back once more in 2 days to lock it in." : "Saved to your error log. It comes back cold tomorrow."}</div></div>`}`;
+  }
+  const nreq = reqPts(it).length, nt = reqPts(it).filter(([a, b]) => R.tick[a + "." + b]).length;
+  let btns;
+  if (stg < 4) {
+    btns = test ? `<button class="btn c block" id="show">${I.check} Done: show the model answer</button>`
+      : stg === 0 ? `<div class="row"><button class="btn ghost grow" id="adv">${I.key} Help me decode it</button><button class="btn c grow" id="show">${I.check} Show answer</button></div>`
+      : stg === 1 ? `<div class="row"><button class="btn ghost grow" id="adv">${I.bulb} Explain it simply</button><button class="btn c grow" id="show">${I.check} Show answer</button></div>`
+      : stg === 2 ? `<div class="row"><button class="btn ghost grow" id="adv">${I.eye} Answer skeleton</button><button class="btn c grow" id="show">${I.check} Show answer</button></div>`
+      : `<button class="btn c block" id="show">${I.check} Show the full model answer</button>`;
+  } else if (R.saved == null) btns = `<button class="btn c block" id="sv">Save my score: ${nt}/${nreq} points (${nreq ? Math.round(100 * nt / nreq) : 0}%)</button>${!inQ ? `<button class="btn ghost block sm" id="skip" style="margin-top:8px">Skip marking</button>` : ""}`;
+  else btns = `<div class="row"><button class="btn ghost grow" id="shr">${I.pen} Ask a mate to mark it</button><button class="btn c grow" id="nxt">${inQ ? (R.qi + 1 < Q.length ? "Next question" : "See results") : "Next question"} ${I.next}</button></div>`;
+  app.innerHTML = `<div class="wrap nodock">${topbar(inQ ? `${mode === "diag" ? "Diagnostic" : "Mock exam"} · ${R.qi + 1} of ${Q.length} · ${p.code}` : `${p.code} · drill ${i + 1} of ${D.length}`, st === 1 && !inQ ? "Mastered ✓" : "Scenario question", `<button class="btn soft sm" data-listen id="ls">${I.play} Listen</button>`)}
+  ${qs}${writing}${dec}${story}${sk}${ans}<div class="gap"></div>${btns}
+  ${!inQ && R.saved == null && stg >= 4 ? "" : ""}
+  ${!inQ ? `<div class="gap"></div><div class="row"><button class="btn ghost grow sm" id="pv" ${i === 0 ? "disabled" : ""}>${I.back} Previous</button><button class="btn ghost grow sm" id="nx" ${i === D.length - 1 ? "disabled" : ""}>Next ${I.next}</button></div>` : ""}</div>`;
+  stopTick();
+  if (R.t0 && stg < 4) TICK = setInterval(() => { const e = $("#tm"); if (!e || !e.isConnected) return stopTick(); const s = Math.round((Date.now() - R.t0) / 1000), lim = minsFor(it) * 60; e.textContent = fmtT(s); e.style.color = s > lim ? "var(--bad)" : "var(--ink)"; }, 1000);
+  const ta = $("#ta", app); if (ta) ta.oninput = () => { S.ans[key] = ta.value; save(); };
+  const tw = $("#tw", app); if (tw) tw.onclick = () => { R.t0 = Date.now(); R.wrote = true; render(); setTimeout(() => { const t = $("#ta"); if (t) t.focus(); }, 50); };
+  const move = j => { stopTick(); stopSpeak(); R = { v: "drillItem", c: p.id, i: j, st: 0 }; render(); window.scrollTo(0, 0); };
+  const adv = $("#adv", app); if (adv) adv.onclick = () => { R.st = stg + 1; R.helped = true; render(); };
+  const sh = $("#show", app); if (sh) sh.onclick = () => { R.secs = R.t0 ? Math.round((Date.now() - R.t0) / 1000) : null; R.st = 4; stopTick(); render(); };
+  $$("[data-rp]", app).forEach(b => b.onclick = () => { R.tick[b.dataset.rp] = !R.tick[b.dataset.rp]; const y = window.scrollY; render(); window.scrollTo(0, y); });
+  $$("[data-nm]", app).forEach(b => b.onclick = () => { R.named = b.dataset.nm === "1"; const y = window.scrollY; render(); window.scrollTo(0, y); });
+  const sv = $("#sv", app); if (sv) sv.onclick = () => {
+    const pct = nreq ? Math.round(100 * nt / nreq) : 0; const missed = reqPts(it).filter(([a, b]) => !R.tick[a + "." + b]);
+    recordAttempt(p, i, pct, { cold: !R.helped && (R.wrote || test), named: R.named == null ? null : R.named, wrote: !!R.wrote || !!S.ans[key], missed, mode, secs: R.secs });
+    if (inQ) R.res = (R.res || []).concat([{ c: p.id, i, pct, named: R.named }]);
+    R.saved = pct; const y = window.scrollY; render(); window.scrollTo(0, y);
+  };
+  const sk2 = $("#skip", app); if (sk2) sk2.onclick = () => { DR(p.id)[i] = DR(p.id)[i] === 1 ? 1 : 0; save(); move(Math.min(i + 1, D.length - 1)); };
+  const shr = $("#shr", app); if (shr) shr.onclick = () => shareForMarking(p, it, i);
+  const nxt = $("#nxt", app); if (nxt) nxt.onclick = () => {
+    if (inQ) { const qi = R.qi + 1; if (qi >= Q.length) { const res = R.res || []; stopTick(); if (mode === "diag") { S.diag = { day: dayKey(), res }; save(); } go({ v: "qreport", mode, res }, false); return; } const [c, j] = Q[qi]; stopTick(); R = { v: "drillItem", c, i: j, st: 0, q: Q, qi, mode, res: R.res, t0: Date.now(), wrote: true }; render(); window.scrollTo(0, 0); return; }
+    const du = dueList(p).filter(j => j !== i); const ord = D.map((_, j) => j).sort((a, b) => tierOf(p, b) - tierOf(p, a) || a - b);
+    const n = du.length ? du[0] : ord.find(j => j !== i && DR(p.id)[j] !== 1); if (n == null) { toast(`All ${D.length} ${p.code} questions mastered!`); go({ v: "drillList", c: p.id }, false); } else { stopTick(); R = { v: "drillItem", c: p.id, i: n, st: 0, cold: du.length > 0 }; render(); window.scrollTo(0, 0); }
+  };
+  const pv = $("#pv", app); if (pv) pv.onclick = () => i > 0 && move(i - 1);
+  const nx = $("#nx", app); if (nx) nx.onclick = () => i < D.length - 1 && move(i + 1);
+  $("#ls", app).onclick = e => speak(drillSpeech(p, it, i), e.currentTarget);
+}
+/* ---------- diagnostic & mock ---------- */
+function pickFor(p, n, avoid = []) {
+  const D = p.drill, all = D.map((_, i) => i).filter(i => !avoid.includes(i));
+  const du = all.filter(i => isDue(p.id, i)), fresh = shuffle(all.filter(i => !attemptsOf(p.id, i).length)).sort((a, b) => tierOf(p, b) - tierOf(p, a));
+  const rest = shuffle(all.filter(i => !du.includes(i) && !fresh.includes(i))).sort((a, b) => (lastAtt(p.id, a) || { pct: 0 }).pct - (lastAtt(p.id, b) || { pct: 0 }).pct);
+  return [...du, ...fresh, ...rest].slice(0, n);
+}
+function startQueue(Q, mode) { if (!Q.length) return toast("No questions available."); const [c, i] = Q[0]; go({ v: "drillItem", c, i, st: 0, q: Q, qi: 0, mode, res: [], t0: Date.now(), wrote: true }); }
+function startDiag() {
+  const cs = courses().filter(p => p.drill && p.drill.length);
+  sheet(`<h3>Diagnostic: ${cs.length} questions</h3><p class="small">One unseen, most-asked question from each course. For each one:</p><ol class="pts small" style="padding-left:1.2em"><li>Answer it cold on paper or in the box. No hints. A timer runs.</li><li>Tick the model-answer points you actually wrote.</li><li>Say whether you named the right concept.</li></ol><p class="small">At the end you'll see, per course, whether your problem is <b>spotting the topic</b>, <b>remembering the points</b> or <b>writing them up</b>, and what to do about it.</p><button class="btn c block" id="go2">Start</button>`, s => { $("#go2", s).onclick = () => { closeSheet(); startQueue(cs.map(p => [p.id, pickFor(p, 1)[0]]), "diag"); }; });
+}
+function mockSetup() {
+  const cs = courses().filter(p => p.drill && p.drill.length);
+  sheet(`<h3>Mock exam</h3><p class="small mute">Timed and cold, like the real thing. Questions come from your weak spots and the most-asked topics.</p><div class="list">${cs.map(p => `<button class="btn ghost block" data-mc="${p.id}" style="justify-content:flex-start">${H(p.code)}: 4 questions</button>`).join("")}<button class="btn c block" data-mc="all">Mixed: 6 questions from all courses</button></div>`, s => $$("[data-mc]", s).forEach(b => b.onclick = () => { closeSheet(); b.dataset.mc === "all" ? startMock(cs.map(p => p.id), 6) : startMock([b.dataset.mc], 4); }));
+}
+function startMock(ids, n) {
+  let Q = [];
+  if (ids.length === 1) Q = pickFor(PK.get(ids[0]), n).map(i => [ids[0], i]);
+  else { const per = {}; ids.forEach(c => per[c] = pickFor(PK.get(c), 3)); for (let r = 0; Q.length < n && r < 3; r++) shuffle(ids).forEach(c => { if (Q.length < n && per[c][r] != null) Q.push([c, per[c][r]]); }); }
+  startQueue(Q, "mock");
+}
+function weakSpot(r) {
+  if (r.named === false) return ["Spotting the topic", "Read the decoder sheet before every session, and do the 'Decode it' step on each drill."];
+  if (r.pct < 50) return ["Remembering the points", "Use the answer skeleton step, then re-test cold the next day. The error log lists exactly what you missed."];
+  if (r.pct < 70) return ["Writing it up", "Use the 4-step method: name, define, explain, tie to the scenario. One point per sentence."];
+  return ["Strong", "Move on to mock exams for this course."];
+}
+function diagSummary() {
+  const res = (S.diag && S.diag.res) || []; if (!res.length) return "";
+  return `<div class="gap2"></div><div class="card flat"><div class="eyebrow">Your diagnostic (${H(fmtDate(S.diag.day))})</div>${res.map(r => { const p = PK.get(r.c); if (!p) return ""; const [w] = weakSpot(r); return `<div class="row sp" style="margin-top:8px"><b class="small">${H(p.code)}</b><span class="chip ${r.pct >= 70 ? "good" : r.pct >= 50 ? "warn" : "bad"}">${r.pct}% · ${H(w)}</span></div>`; }).join("")}</div>`;
+}
+function renderQReport(app) {
+  const res = R.res || [], avg = res.length ? Math.round(res.reduce((a, r) => a + r.pct, 0) / res.length) : 0;
+  app.innerHTML = `<div class="wrap nodock">${topbar(R.mode === "diag" ? "Diagnostic" : "Mock exam", "Your results")}
+  <div class="card center"><div class="score">${avg}%</div><div class="small mute">average across ${res.length} question${res.length === 1 ? "" : "s"} · 70% is the pass line</div></div><div class="gap"></div>
+  <div class="list">${res.map(r => { const p = PK.get(r.c), [w, tip] = weakSpot(r); return `<div class="card" style="--c:${colorOf(r.c)}"><div class="row sp"><b>${H(p.code)}</b><span class="chip ${r.pct >= 70 ? "good" : r.pct >= 50 ? "warn" : "bad"}">${r.pct}%</span></div><div class="small" style="margin-top:4px">${H(drillTitle(p.drill[r.i])).slice(0, 110)}…</div><div class="gap"></div><div class="small"><b>${R.mode === "diag" ? "Weak spot" : "Focus"}: ${H(w)}.</b> ${H(tip)}</div></div>`; }).join("")}</div>
+  <div class="gap2"></div><button class="btn c block" id="er">${I.redo} Open my error log</button><div class="gap"></div><button class="btn ghost block" id="hm">Back to Drill</button></div>`;
+  $("#er").onclick = () => go({ v: "errors" }, false); $("#hm").onclick = () => { stack.length = 0; go({ v: "drill" }, false); };
+}
+/* ---------- error log, progress, exam map ---------- */
+function errorItems() {
+  const out = []; for (const p of courses()) { if (!p.drill) continue; p.drill.forEach((it, i) => { const la = lastAtt(p.id, i); if (la && la.pct < 100 && la.missed && la.missed.length) out.push({ p, i, it, la }); }); }
+  return out.sort((a, b) => a.la.pct - b.la.pct);
+}
+function renderErrors(app) {
+  const E = errorItems(), due = courses().reduce((a, p) => a.concat(dueList(p).map(i => [p.id, i])), []);
+  app.innerHTML = `<div class="wrap">${topbar("Exam drill", "Error log")}
+  <p class="small mute" style="margin-top:0">Every point you missed on your latest attempt. Questions under 70% come back cold the next day, and passes come back once more after 2 days.</p>
+  ${due.length ? `<button class="btn c block" id="rt">${I.redo} Re-test ${due.length} due question${due.length > 1 ? "s" : ""} cold</button><div class="gap"></div>` : ""}
+  ${E.length ? `<div class="list">${E.map(({ p, i, it, la }) => `<div class="card" style="--c:${colorOf(p.id)}"><div class="row sp"><span class="chip c">${H(p.code)}</span><span class="chip ${la.pct >= 70 ? "good" : la.pct >= 50 ? "warn" : "bad"}">${la.pct}%${la.named === false ? " · topic missed" : ""}</span></div><p class="small" style="font-weight:700;margin:.5em 0">${H(drillTitle(it)).slice(0, 140)}</p><div class="small mute">You missed:</div><ul class="pts small">${la.missed.slice(0, 6).map(([a, b]) => it.parts[a] && it.parts[a][1][b] ? `<li>${F(it.parts[a][1][b])}</li>` : "").join("")}${la.missed.length > 6 ? `<li class="mute">+${la.missed.length - 6} more</li>` : ""}</ul><button class="btn soft sm" data-eq="${p.id}|${i}">Try it again cold</button></div>`).join("")}</div>` : `<div class="card flat empty">Nothing here yet. Write an answer and mark it, and anything you miss lands here.</div>`}</div>${dock()}`;
+  const rt = $("#rt"); if (rt) rt.onclick = () => startQueue(due.slice(0, 10), "mock");
+  $$("[data-eq]", app).forEach(b => b.onclick = () => { const [c, i] = b.dataset.eq.split("|"); go({ v: "drillItem", c, i: +i, st: 0, cold: true }); });
+}
+function renderProgress(app) {
+  const cs = courses().filter(p => p.drill);
+  const days = [...new Set((S.att || []).map(a => a.d))].sort().slice(-6);
+  const row = p => { const A = (S.att || []).filter(a => a.c === p.id && a.cold);
+    const per = days.map(d => { const firsts = {}; A.filter(a => a.d === d).forEach(a => { if (!(a.i in firsts)) firsts[a.i] = a.pct; }); const v = Object.values(firsts); return v.length ? { avg: Math.round(v.reduce((x, y) => x + y, 0) / v.length), n: v.length } : null; });
+    const M = p.examMap, cov = M ? M.sources.filter(s => s[3] >= 0).length : 0, tot = M ? M.sources.length : 0;
+    return `<div class="card" style="--c:${colorOf(p.id)}"><div class="row sp"><b>${H(p.code)}</b><span class="small mute">${drillGot(p)}/${p.drill.length} mastered</span></div>
+    <div class="gap"></div><div class="small mute">Cold scores (first try each day, no hints)</div>
+    ${days.length ? `<div class="bars">${per.map((x, k) => `<div class="bc"><div class="bv" style="height:${x ? Math.max(3, Math.round(x.avg * 0.72)) : 0}px;background:${x ? (x.avg >= 70 ? "var(--good)" : x.avg >= 50 ? "var(--warn)" : "var(--bad)") : "transparent"}"></div><div class="tiny">${x ? x.avg + "%" : "–"}</div><div class="tiny mute">${new Date(days[k] + "T00:00:00").toLocaleDateString(undefined, { weekday: "short" })}</div></div>`).join("")}</div>` : `<p class="small">No cold attempts yet.</p>`}
+    <div class="small" style="margin-top:6px">Coverage: <b>${cov} of ${tot}</b> past, practice and TMA questions have a matching drill.</div></div>`; };
+  app.innerHTML = `<div class="wrap">${topbar("Exam drill", "Progress")}
+  <p class="small mute" style="margin-top:0">The real test is whether your <b>cold</b> scores (written before seeing hints) rise day by day. Marking yourself can be generous, so check against a mate. You've sent <b>${S.shared || 0}</b> answer${(S.shared || 0) === 1 ? "" : "s"} out for marking.</p>
+  <div class="list">${cs.map(row).join("")}</div></div>${dock()}`;
+}
+function renderExamMap(app) {
+  const p = PK.get(R.c); if (!p || !p.examMap) { R = { v: "drill" }; return render(); } withC(p.id);
+  const M = p.examMap, hs = M.heat.slice().sort((a, b) => b.score - a.score), lab = { high: "Most asked", medium: "Often asked", low: "Least asked: do last" }, cl = { high: "bad", medium: "warn", low: "" };
+  const open = R.open || {};
+  app.innerHTML = `<div class="wrap nodock">${topbar(p.code + " · exam map", "What gets asked")}
+  <p class="small mute" style="margin-top:0">Built from ${M.sources.length} real questions: your past/practice papers and notes (weight 3), the course's own Tutor-Marked Assessment questions (weight 2), and the course outline (weight 1). Spend your time from the top down.</p>
+  <div class="list">${hs.map(h => { const w = p.weeks.find(x => x.n === h.n), src = M.sources.filter(s => s[1] === h.n); return `<div class="card"><button class="row sp" data-wo="${h.n}" style="all:unset;display:flex;width:100%;cursor:pointer;gap:8px;align-items:center"><span class="grow"><span class="eyebrow">Week ${h.n}</span><br><b>${H(w ? w.title : "")}</b><br><span class="small mute">${h.past ? `${h.past} past/practice · ` : ""}${h.tma} TMA${h.other ? ` · ${h.other} outline` : ""} · ${h.drills.length} drill${h.drills.length === 1 ? "" : "s"}</span></span><span class="chip ${cl[h.tier]}">${lab[h.tier]}</span></button>
+    ${open[h.n] ? `<div class="gap"></div><ul class="pts small">${src.map(s => `<li><span class="mute">${H(s[0])}:</span> ${H(s[2])} ${s[3] >= 0 ? `<button class="btn soft sm" style="padding:2px 8px;margin-left:4px" data-dq="${s[3]}">Drill ${s[3] + 1}</button>` : `<span class="chip" style="font-size:.66rem">read the week</span>`}</li>`).join("") || "<li>No exam evidence for this week yet.</li>"}</ul><button class="btn ghost sm" data-ow="${h.n}">Open Week ${h.n} lesson</button>` : ""}</div>`; }).join("")}</div></div>`;
+  $$("[data-wo]", app).forEach(b => b.onclick = () => { R.open = Object.assign({}, open, { [b.dataset.wo]: !open[b.dataset.wo] }); const y = window.scrollY; render(); window.scrollTo(0, y); });
+  $$("[data-dq]", app).forEach(b => b.onclick = () => go({ v: "drillItem", c: p.id, i: +b.dataset.dq, st: 0 }));
+  $$("[data-ow]", app).forEach(b => b.onclick = () => go({ v: "week", c: p.id, n: +b.dataset.ow, tab: "learn" }));
 }
 function renderDecoder(app) {
   const p = PK.get(R.c); if (!p || !p.decoder) { R = { v: "drill" }; return render(); } withC(p.id);

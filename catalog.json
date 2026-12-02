@@ -1,6 +1,6 @@
 {
- "v": 4,
- "updated": "2026-12-01",
+ "v": 5,
+ "updated": "2026-12-02",
  "groups": [
   {
    "dept": "Computer Science",
@@ -9,35 +9,35 @@
    "packs": [
     {
      "id": "csc301",
-     "v": 3,
+     "v": 4,
      "code": "CSC 301",
      "title": "Data Structures",
      "file": "packs/csc301.json"
     },
     {
      "id": "csc303",
-     "v": 3,
+     "v": 4,
      "code": "CSC 303",
      "title": "Introduction to Data Management I",
      "file": "packs/csc303.json"
     },
     {
      "id": "csc309",
-     "v": 3,
+     "v": 4,
      "code": "CSC 309",
      "title": "Artificial Intelligence",
      "file": "packs/csc309.json"
     },
     {
      "id": "ict305",
-     "v": 3,
+     "v": 4,
      "code": "ICT 305",
      "title": "Data Communication Systems and Networks",
      "file": "packs/ict305.json"
     },
     {
      "id": "cyb201",
-     "v": 3,
+     "v": 4,
      "code": "CYB 201",
      "title": "Introduction to Cybersecurity and Strategy",
      "file": "packs/cyb201.json"
