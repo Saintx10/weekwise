@@ -3,7 +3,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const VERSION = "3.2.0";
+const VERSION = "3.3.0";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const H = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -58,7 +58,7 @@ const DB = (() => {
 
 /* ---------- state ---------- */
 let S = null;
-const fresh = () => ({ v: 3, name: "", dept: "", level: "", sem: "", dates: {}, datesAsked: false, prog: {}, mistakes: [], hidden: [], theme: "auto", fs: 16, lineBag: [], onboarded: false, last: null, plan: null, catChecked: 0, streak: { day: "", n: 0 }, drill: {}, drillDay: null, att: [], due: {}, ans: {}, diag: null, shared: 0 });
+const fresh = () => ({ v: 3, name: "", dept: "", level: "", sem: "", dates: {}, datesAsked: false, prog: {}, mistakes: [], hidden: [], theme: "auto", fs: 16, lineBag: [], onboarded: false, last: null, plan: null, catChecked: 0, streak: { day: "", n: 0 }, drill: {}, drillDay: null, att: [], due: {}, ans: {}, diag: null, shared: 0, gistGot: {} });
 let saveT = null;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => DB.set("s3", S).catch(() => { }), 120); };
 
@@ -119,6 +119,7 @@ const drillGot = p => (p.drill || []).filter((_, i) => DR(p.id)[i] === 1).length
 const drillToday = cid => (S.drillDay && S.drillDay.day === dayKey() && S.drillDay.n[cid]) || 0;
 function buildPlan() {
   const tasks = [];
+  for (const p of courses()) { const dl = daysLeft(p.id); if (!p.gist || (dl != null && dl < 0)) continue; const left = p.gist.length - gistDone(p); if (left) tasks.push({ k: `${p.id}:gist`, c: p.id, kind: "gist", t: `${p.code}: The Gist, ${left === p.gist.length ? "all 12 weeks" : left + " weeks left"} in plain words`, s: `Understand first · ~${left * 3} min · or press Listen` }); }
   if (!S.diag && courses().some(p => p.drill && p.drill.length)) tasks.push({ k: "diag", c: courses()[0].id, kind: "diag", t: "Start here: 5-question diagnostic", s: "One cold question per course · ~40 min · shows your weak spot" });
   for (const p of courses()) {
     const dl = daysLeft(p.id), left = drillLeft(p), due = dueList(p).length;
@@ -140,11 +141,11 @@ function buildPlan() {
   return tasks;
 }
 function todayPlan() {
-  const k = dayKey(), sig = JSON.stringify(["d2", !!S.diag, S.dates, courseIds(), S.dept, S.level, S.sem]);
+  const k = dayKey(), sig = JSON.stringify(["g1", courses().map(p => !!p.gist), "d2", !!S.diag, S.dates, courseIds(), S.dept, S.level, S.sem]);
   if (!S.plan || S.plan.day !== k || S.plan.sig !== sig) { S.plan = { day: k, sig, tasks: buildPlan() }; save(); }
   return S.plan.tasks;
 }
-const taskDone = t => t.kind === "diag" ? !!S.diag : t.kind === "mock" ? (S.att || []).some(a => a.c === t.c && a.mode === "mock" && a.d === dayKey()) : t.kind === "drill" ? (drillToday(t.c) >= (t.q || 3) || (!drillLeft(PK.get(t.c) || {}) && !dueList(PK.get(t.c) || {}).length)) : t.kind === "learn" ? WP(t.c, t.n).learned && WP(t.c, t.n).quiz != null : t.kind === "glanceAll" ? (S.doneToday || {})[t.k] === dayKey() : t.kind === "mix" ? (S.doneToday || {})[t.k] === dayKey() : false;
+const taskDone = t => t.kind === "gist" ? (PK.get(t.c) && PK.get(t.c).gist ? gistDone(PK.get(t.c)) === PK.get(t.c).gist.length : true) : t.kind === "diag" ? !!S.diag : t.kind === "mock" ? (S.att || []).some(a => a.c === t.c && a.mode === "mock" && a.d === dayKey()) : t.kind === "drill" ? (drillToday(t.c) >= (t.q || 3) || (!drillLeft(PK.get(t.c) || {}) && !dueList(PK.get(t.c) || {}).length)) : t.kind === "learn" ? WP(t.c, t.n).learned && WP(t.c, t.n).quiz != null : t.kind === "glanceAll" ? (S.doneToday || {})[t.k] === dayKey() : t.kind === "mix" ? (S.doneToday || {})[t.k] === dayKey() : false;
 const markDone = k => { S.doneToday = S.doneToday || {}; S.doneToday[k] = dayKey(); save(); };
 
 /* ---------- text formatting ---------- */
@@ -211,7 +212,7 @@ function applyTheme() {
   document.documentElement.classList.toggle("dark", dark); document.documentElement.style.setProperty("--fs", (S.fs || 16) + "px");
   if (NATIVE() && WWCap.StatusBar) { try { WWCap.StatusBar.setStyle({ style: dark ? "DARK" : "LIGHT" }); WWCap.StatusBar.setBackgroundColor({ color: dark ? "#0E1120" : "#F5F3EE" }); } catch (e) { } }
 }
-const dock = () => `<nav class="dock"><div class="in">${[["today", "Today", I.today], ["drill", "Drill", I.target], ["courses", "Courses", I.books], ["glance", "Glance", I.glance], ["me", "Me", I.me]].map(([v, l, ic]) => `<button data-dock="${v}" class="${R.v === v ? "on" : ""}">${ic}${l}</button>`).join("")}</div></nav>`;
+const dock = () => `<nav class="dock"><div class="in">${[["today", "Today", I.today], ["gist", "Gist", I.bulb], ["drill", "Drill", I.target], ["courses", "Courses", I.books], ["me", "Me", I.me]].map(([v, l, ic]) => `<button data-dock="${v}" class="${R.v === v ? "on" : ""}">${ic}${l}</button>`).join("")}</div></nav>`;
 const topbar = (eyebrow, title, right = "") => `<div class="top"><button class="iconbtn" id="bk" aria-label="Back">${I.back}</button><div class="t">${eyebrow ? `<div class="eyebrow">${H(eyebrow)}</div>` : ""}<h1>${H(title)}</h1></div>${right}</div>`;
 function wireCommon(app) {
   $$("[data-dock]", app).forEach(b => b.onclick = () => { stack.length = 0; go({ v: b.dataset.dock }, false); });
@@ -231,7 +232,7 @@ const dlText = d => d == null ? "No date yet" : d < 0 ? "Exam done" : d === 0 ? 
 async function render() {
   const app = $("#app"); resetC();
   if (!S.onboarded) { renderOnboard(app); return; }
-  const V = { today: renderToday, courses: renderCourses, glance: renderGlancePick, me: renderMe, course: renderCourse, week: renderWeek, quiz: renderQuiz, glanceAll: renderGlanceAll, done: renderDone, drill: renderDrillHome, drillList: renderDrillList, drillItem: renderDrillItem, decoder: renderDecoder, qreport: renderQReport, errors: renderErrors, progress: renderProgress, examMap: renderExamMap }[R.v] || renderToday;
+  const V = { today: renderToday, courses: renderCourses, glance: renderGlancePick, me: renderMe, course: renderCourse, week: renderWeek, quiz: renderQuiz, glanceAll: renderGlanceAll, done: renderDone, drill: renderDrillHome, drillList: renderDrillList, drillItem: renderDrillItem, decoder: renderDecoder, qreport: renderQReport, errors: renderErrors, progress: renderProgress, examMap: renderExamMap, gist: renderGistHome, gistCourse: renderGistCourse, gistCheck: renderGistCheck }[R.v] || renderToday;
   V(app); wireCommon(app);
 }
 
@@ -297,7 +298,7 @@ function renderToday(app) {
   ${last ? `<div class="gap2"></div><button class="task" id="cont" style="--c:${colorOf(last.c)}"><span class="bar"></span><span class="grow"><span class="ts">Continue where you stopped</span><br><span class="tt">${H(PK.get(last.c).code)} · Week ${last.n}: ${H((PK.get(last.c).weeks.find(w => w.n === last.n) || {}).title || "")}</span></span><span class="go">${I.next}</span></button>` : ""}
   ${mistakes.length ? `<div class="gap"></div><button class="task" id="mist" style="--c:var(--bad);--c-soft:var(--bad-soft)"><span class="bar"></span><span class="grow"><span class="tt">Fix your mistakes</span><br><span class="ts">${mistakes.length} question${mistakes.length > 1 ? "s" : ""} you got wrong · answer each right to clear it</span></span><span class="go">${I.redo}</span></button>` : ""}
   <div class="gap2"></div><h2 style="font-size:1.3rem">Your courses</h2><div class="gap"></div><div class="list">${cs.map(courseCard).join("")}</div></div>${dock()}`;
-  $$("[data-task]", app).forEach(b => b.onclick = () => { const t = tasks[+b.dataset.task]; if (t.kind === "diag") startDiag(); else if (t.kind === "mock") startMock([t.c], 4); else if (t.kind === "drill") go({ v: "drillList", c: t.c }); else if (t.kind === "learn") go({ v: "week", c: t.c, n: t.n, tab: "learn" }); else if (t.kind === "glanceAll") { markDone(t.k); go({ v: "glanceAll", c: t.c }); } else go({ v: "quiz", c: t.c, mode: "mix", task: t.k }); });
+  $$("[data-task]", app).forEach(b => b.onclick = () => { const t = tasks[+b.dataset.task]; if (t.kind === "gist") go({ v: "gistCourse", c: t.c }); else if (t.kind === "diag") startDiag(); else if (t.kind === "mock") startMock([t.c], 4); else if (t.kind === "drill") go({ v: "drillList", c: t.c }); else if (t.kind === "learn") go({ v: "week", c: t.c, n: t.n, tab: "learn" }); else if (t.kind === "glanceAll") { markDone(t.k); go({ v: "glanceAll", c: t.c }); } else go({ v: "quiz", c: t.c, mode: "mix", task: t.k }); });
   wireCourseCards(app);
   const ad = $("#adddates"); if (ad) ad.onclick = editDates;
   const ct = $("#cont"); if (ct) ct.onclick = () => go({ v: "week", c: last.c, n: last.n, tab: "learn" });
@@ -323,7 +324,7 @@ function renderCourse(app) {
   const p = PK.get(R.c); if (!p) { R = { v: "courses" }; return render(); } withC(p.id);
   const d = daysLeft(p.id), qa = quizAvg(p);
   app.innerHTML = `<div class="wrap"><div class="chead"><div class="row sp"><button class="iconbtn" id="bk">${I.back}</button><button class="chip" id="date" style="border:0;cursor:pointer">${I.cal.replace("<svg", '<svg style="width:14px;height:14px"')} ${S.dates[p.id] ? H(fmtDate(S.dates[p.id])) + " · " + dlText(d) : "Set exam date"}</button></div><div class="gap"></div><div class="eyebrow" style="color:rgba(255,255,255,.75)">${H(p.code)}</div><h1>${H(p.title)}</h1><div class="gap"></div><div class="row wrapr"><span class="chip">${learnedCount(p)}/${p.weeks.length} weeks learned</span>${qa != null ? `<span class="chip">Quiz average ${qa}%</span>` : ""}</div></div>
-  <div class="gap"></div>${p.drill && p.drill.length ? `<button class="task" id="drl" style="--c:${colorOf(p.id)}"><span class="bar"></span><span class="grow"><span class="tt">${I.target.replace("<svg", '<svg style="width:18px;height:18px;vertical-align:-3px;color:var(--c)"')} Exam drill: scenario questions</span><br><span class="ts">${p.drill.length} likely exam questions decoded, explained and answered · ${drillGot(p)} mastered</span></span><span class="go">${I.next}</span></button><div class="gap"></div>` : ""}<div class="tools">
+  <div class="gap"></div>${p.gist ? `<button class="task" id="gst" style="--c:${colorOf(p.id)}"><span class="bar"></span><span class="grow"><span class="tt">${I.bulb.replace("<svg", '<svg style="width:18px;height:18px;vertical-align:-3px;color:var(--c)"')} The Gist: all 12 weeks in plain words</span><br><span class="ts">~3 min a week · ${gistDone(p)}/${p.gist.length} understood · or listen to it</span></span><span class="go">${I.next}</span></button><div class="gap"></div>` : ""}${p.drill && p.drill.length ? `<button class="task" id="drl" style="--c:${colorOf(p.id)}"><span class="bar"></span><span class="grow"><span class="tt">${I.target.replace("<svg", '<svg style="width:18px;height:18px;vertical-align:-3px;color:var(--c)"')} Exam drill: scenario questions</span><br><span class="ts">${p.drill.length} likely exam questions decoded, explained and answered · ${drillGot(p)} mastered</span></span><span class="go">${I.next}</span></button><div class="gap"></div>` : ""}<div class="tools">
    <button class="tool" id="gl">${I.eye}<b>Glance all weeks</b><span>Every week on one card. Best the night before.</span></button>
    <button class="tool" id="mx">${I.quiz}<b>Exam quiz</b><span>25 mixed questions from all weeks.</span></button>
    <button class="tool" id="pg">${I.pdf}<b>Glance notes PDF</b><span>Short notes to read anywhere.</span></button>
@@ -333,6 +334,7 @@ function renderCourse(app) {
   <div class="gap2"></div><button class="btn ghost block sm" id="hide">Remove this course from my list</button></div>${dock()}`;
   $("#date").onclick = editDates;
   $("#gl").onclick = () => go({ v: "glanceAll", c: p.id });
+  const gst = $("#gst"); if (gst) gst.onclick = () => go({ v: "gistCourse", c: p.id });
   const drl = $("#drl"); if (drl) drl.onclick = () => go({ v: "drillList", c: p.id });
   $("#mx").onclick = () => go({ v: "quiz", c: p.id, mode: "mix" });
   $("#pg").onclick = () => exportNotes(p, "glance");
@@ -341,6 +343,76 @@ function renderCourse(app) {
   $("#hide").onclick = async () => { if (!await confirmBox(`Remove ${p.code}? Your progress is kept and you can bring it back in Me.`, "Remove")) return; S.hidden.push(p.id); S.plan = null; save(); stack.length = 0; go({ v: "courses" }, false); };
 }
 
+
+/* ---------- The Gist: every week in plain words ---------- */
+const GS = cid => S.gistGot[cid] || (S.gistGot[cid] = {});
+const gistDone = p => (p.gist || []).filter(g => GS(p.id)[g.n] === 1).length;
+function gistSpeech(p, g) {
+  const w = p.weeks.find(x => x.n === g.n) || {};
+  const L = [`${p.code}, week ${g.n}. ${plain(w.title || "")}.`, "In one line. " + spoken(g.s), "The key ideas."];
+  g.ideas.forEach(([t, m, l]) => L.push(`${spoken(t)}. ${spoken(m)} Think of it like this: ${spoken(l)}`));
+  L.push("Memory trick. " + spoken(g.hook)); L.push("In the exam. " + spoken(g.say));
+  (g.check || []).forEach(([q, a]) => L.push(`Quick check. ${spoken(q)} … ${spoken(a)}`));
+  return L.join("\n");
+}
+function renderGistHome(app) {
+  const cs = courses().filter(p => p.gist && p.gist.length), soon = courses().filter(p => !p.gist);
+  app.innerHTML = `<div class="wrap"><div class="top"><div class="t"><div class="eyebrow">Every week in plain words</div><h1 style="font-size:1.8rem">The Gist</h1></div></div>
+  <p class="small mute" style="margin-top:0">Each week in about 3 minutes: one sentence, the key ideas with everyday comparisons, a memory trick and what to write in the exam. A whole course takes about 35 minutes, or press <b>Listen</b> and let it play.</p>
+  <div class="list">${cs.map(p => { const d = gistDone(p), n = p.gist.length; return `<button class="course" data-gc="${p.id}" style="--c:${colorOf(p.id)}"><span class="badge">${H(p.code).replace(" ", "<br>")}</span><span class="grow"><span class="ct">${H(p.title)}</span><br><span class="cs">${d}/${n} weeks understood · ~${Math.round(n * 3)} min · ${H(dlText(daysLeft(p.id)))}</span><span class="meter"><i style="width:${Math.round(100 * d / n)}%"></i></span></span></button>`; }).join("")}
+  ${soon.map(p => `<div class="card flat small mute">${H(p.code)}: The Gist is being written and will appear here automatically.</div>`).join("")}</div></div>${dock()}`;
+  $$("[data-gc]", app).forEach(b => b.onclick = () => go({ v: "gistCourse", c: b.dataset.gc }));
+}
+function gistCard(p, g) {
+  const w = p.weeks.find(x => x.n === g.n) || {}, got = GS(p.id)[g.n] === 1, op = (R.rv || {})[g.n];
+  return `<div class="card gist ${got ? "got" : ""}" id="gw${g.n}"><div class="row sp"><span class="eyebrow" style="color:var(--c)">Week ${g.n}</span><button class="btn soft sm" data-gl="${g.n}">${I.play} Listen</button></div>
+  <h3 style="margin:.2em 0 .3em">${H(w.title || "")}</h3><p class="gs">${F(g.s)}</p>
+  <div class="gi">${g.ideas.map(([t, m, l]) => `<div class="idea"><b>${F(t)}</b><div>${F(m)}</div><div class="like">≈ ${F(l)}</div></div>`).join("")}</div>
+  <div class="hook"><b>Remember</b>${F(g.hook)}</div><div class="say"><b>In the exam</b>${F(g.say)}</div>
+  ${(g.check || []).length ? `<div class="chk"><b class="small">Cover and check</b>${g.check.map(([q, a], k) => `<button class="cq" data-cq="${g.n}.${k}"><span>${F(q)}</span>${op && op[k] ? `<span class="ca">${F(a)}</span>` : `<span class="tiny mute">tap to reveal</span>`}</button>`).join("")}</div>` : ""}
+  <div class="gap"></div><div class="row"><button class="btn ${got ? "good" : "c"} grow" data-gg="${g.n}">${got ? `${I.check} Understood` : "I get this week"}</button><button class="btn ghost sm" data-gw="${g.n}">Full lesson</button></div></div>`;
+}
+function renderGistCourse(app) {
+  const p = PK.get(R.c); if (!p || !p.gist) { R = { v: "gist" }; return render(); } withC(p.id);
+  const d = gistDone(p), n = p.gist.length;
+  app.innerHTML = `<div class="wrap nodock">${topbar(p.code + " · The Gist", p.title)}
+  <div class="row wrapr"><span class="chip c">${d}/${n} weeks understood</span><span class="chip">~${n * 3} min</span></div><div class="gap"></div>
+  <div class="row"><button class="btn c grow" id="la" data-listen>${I.play} Listen to all 12 weeks</button><button class="btn ghost grow" id="qc">${I.quiz} Quick check</button></div>
+  <div class="gap"></div><div class="wkchips">${p.gist.map(g => `<button data-jump="${g.n}" class="${GS(p.id)[g.n] === 1 ? "on" : ""}">${g.n}</button>`).join("")}</div>
+  <div class="gap"></div><div class="list">${p.gist.map(g => gistCard(p, g)).join("")}</div>
+  <div class="gap"></div><button class="btn block" id="dr">${I.target} Now practise: Exam drill</button></div>`;
+  const y0 = R.y; if (y0) setTimeout(() => window.scrollTo(0, y0), 0); R.y = 0;
+  const rer = () => { R.y = window.scrollY; render(); };
+  $("#la", app).onclick = e => speak(p.gist.map(g => gistSpeech(p, g)).join("\n"), e.currentTarget);
+  $("#qc", app).onclick = () => go({ v: "gistCheck", c: p.id, k: 0, miss: [] });
+  $("#dr", app).onclick = () => go({ v: "drillList", c: p.id });
+  $$("[data-jump]", app).forEach(b => b.onclick = () => { const e = $("#gw" + b.dataset.jump); if (e) window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 70); });
+  $$("[data-gl]", app).forEach(b => b.onclick = () => { b.setAttribute("data-listen", ""); speak(gistSpeech(p, p.gist.find(g => g.n === +b.dataset.gl)), b); });
+  $$("[data-cq]", app).forEach(b => b.onclick = () => { const [n2, k] = b.dataset.cq.split(".").map(Number); R.rv = R.rv || {}; R.rv[n2] = R.rv[n2] || {}; R.rv[n2][k] = !R.rv[n2][k]; rer(); });
+  $$("[data-gg]", app).forEach(b => b.onclick = () => { const n2 = +b.dataset.gg; GS(p.id)[n2] = GS(p.id)[n2] === 1 ? 0 : 1; save(); if (gistDone(p) === n && GS(p.id)[n2] === 1) toast(`All ${n} ${p.code} weeks understood. Now drill them!`); rer(); });
+  $$("[data-gw]", app).forEach(b => b.onclick = () => go({ v: "week", c: p.id, n: +b.dataset.gw, tab: "learn" }));
+}
+function renderGistCheck(app) {
+  const p = PK.get(R.c); if (!p || !p.gist) { R = { v: "gist" }; return render(); } withC(p.id);
+  const Qs = R.qs || (R.qs = shuffle(p.gist.flatMap(g => (g.check || []).map(([q, a]) => ({ n: g.n, q, a })))));
+  const k = R.k || 0;
+  if (k >= Qs.length) {
+    const miss = [...new Set(R.miss || [])]; miss.forEach(n => GS(p.id)[n] = 0); save();
+    app.innerHTML = `<div class="wrap nodock">${topbar(p.code + " · quick check", "Done")}<div class="card center"><div class="score">${Qs.length - (R.missN || 0)}/${Qs.length}</div><div class="small mute">answered from memory</div></div><div class="gap"></div>
+    ${miss.length ? `<div class="card tint"><b>Re-read these weeks:</b> ${miss.sort((a, b) => a - b).map(n => `<button class="btn soft sm" data-rw="${n}" style="margin:3px">Week ${n}</button>`).join("")}</div>` : `<div class="card good"><b>Solid.</b> Move on to the exam drill.</div>`}
+    <div class="gap"></div><button class="btn c block" id="bk2">Back to The Gist</button></div>`;
+    $$("[data-rw]", app).forEach(b => b.onclick = () => { R = { v: "gistCourse", c: p.id }; render(); setTimeout(() => { const e = $("#gw" + b.dataset.rw); if (e) window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 70); }, 30); });
+    $("#bk2", app).onclick = () => back(); return;
+  }
+  const c = Qs[k];
+  app.innerHTML = `<div class="wrap nodock">${topbar(`${p.code} · quick check · ${k + 1} of ${Qs.length}`, "Say the answer out loud")}
+  <div class="card" style="min-height:140px"><span class="eyebrow">Week ${c.n}</span><p style="font-weight:700;font-size:1.1rem">${F(c.q)}</p>${R.show ? `<div class="ans">${F(c.a)}</div>` : ""}</div><div class="gap"></div>
+  ${R.show ? `<div class="row"><button class="btn ghost grow" id="no">Didn't know</button><button class="btn c grow" id="yes">${I.check} Knew it</button></div>` : `<button class="btn c block" id="rv">Show answer</button>`}</div>`;
+  const nx = m => { if (m) { R.miss = (R.miss || []).concat([c.n]); R.missN = (R.missN || 0) + 1; } R.k = k + 1; R.show = false; render(); };
+  const rv = $("#rv", app); if (rv) rv.onclick = () => { R.show = true; render(); };
+  const y = $("#yes", app); if (y) y.onclick = () => nx(false);
+  const no = $("#no", app); if (no) no.onclick = () => nx(true);
+}
 
 /* ---------- exam drill ---------- */
 const METHOD = `<div class="card tint"><div class="eyebrow" style="color:var(--c,var(--ink))">How to answer any scenario question</div><ol class="pts small" style="padding-left:1.2em;margin:.5em 0 0"><li><b>Spot the trigger words</b> in the story (e.g. "simultaneous", "most urgent first", "can't deny sending").</li><li><b>Name the concept</b> in your first sentence.</li><li><b>Define it, then explain how it works</b> in 2–4 points.</li><li><b>Tie it back to the scenario</b> with an example. That's where the last marks are.</li></ol></div>`;

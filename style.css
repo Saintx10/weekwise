@@ -201,3 +201,14 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:18px 0}
 .card.good{background:var(--good-soft)}
 .bars{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;height:110px;align-items:end;margin-top:8px}
 .bc{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}.bv{width:70%;border-radius:6px 6px 2px 2px;max-height:72px}
+
+.gist .gs{font-family:"Fraunces",serif;font-weight:600;font-size:1.12rem;line-height:1.42;margin:.2em 0 .6em}
+.gist.got{border-color:color-mix(in srgb,var(--good) 45%,var(--line))}
+.gi{display:flex;flex-direction:column;gap:8px}
+.idea{padding:9px 12px;border-radius:12px;background:var(--soft);line-height:1.45}.idea b{display:block;color:var(--c)}.idea .like{font-size:.86rem;color:var(--mute);margin-top:2px}
+.hook,.say{border-radius:12px;padding:9px 12px;margin-top:10px;line-height:1.45}.hook b,.say b{display:block;font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;margin-bottom:2px}
+.hook{background:var(--warn-soft)}.hook b{color:var(--warn)}.say{background:var(--good-soft)}.say b{color:var(--good)}
+.chk{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.cq{all:unset;display:flex;flex-direction:column;gap:3px;padding:9px 12px;border-radius:12px;border:1px dashed var(--line);cursor:pointer;line-height:1.4}.cq .ca{color:var(--good);font-weight:600}
+.btn.good{background:var(--good);color:#fff}
+.wkchips{display:flex;flex-wrap:wrap;gap:6px}.wkchips button{all:unset;cursor:pointer;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);font-weight:700;font-size:.85rem}.wkchips button.on{background:var(--good);color:#fff;border-color:var(--good)}

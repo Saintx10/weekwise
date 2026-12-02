@@ -1,5 +1,5 @@
 {
- "v": 5,
+ "v": 6,
  "updated": "2026-12-02",
  "groups": [
   {
@@ -9,7 +9,7 @@
    "packs": [
     {
      "id": "csc301",
-     "v": 4,
+     "v": 5,
      "code": "CSC 301",
      "title": "Data Structures",
      "file": "packs/csc301.json"
@@ -30,7 +30,7 @@
     },
     {
      "id": "ict305",
-     "v": 4,
+     "v": 5,
      "code": "ICT 305",
      "title": "Data Communication Systems and Networks",
      "file": "packs/ict305.json"
