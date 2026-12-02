@@ -1,5 +1,5 @@
 {
- "v": 6,
+ "v": 7,
  "updated": "2026-12-02",
  "groups": [
   {
@@ -16,14 +16,14 @@
     },
     {
      "id": "csc303",
-     "v": 4,
+     "v": 5,
      "code": "CSC 303",
      "title": "Introduction to Data Management I",
      "file": "packs/csc303.json"
     },
     {
      "id": "csc309",
-     "v": 4,
+     "v": 5,
      "code": "CSC 309",
      "title": "Artificial Intelligence",
      "file": "packs/csc309.json"
@@ -37,7 +37,7 @@
     },
     {
      "id": "cyb201",
-     "v": 4,
+     "v": 5,
      "code": "CYB 201",
      "title": "Introduction to Cybersecurity and Strategy",
      "file": "packs/cyb201.json"
